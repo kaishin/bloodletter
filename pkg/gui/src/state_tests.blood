@@ -52,10 +52,11 @@ test "the tests can't be changed" {
     assert !s.unsaved
 }
 
-test "the search finds functions by name first" {
+test "the search finds lessons by name first" {
     let s = started(bloodletter.core.Progress.new())
-    let found = search(s.groups, "OVERFLOW")
-    assert found.len() > 0 && found[0].parts.len() > 0
+    let named = search_lessons(s.course, "OVERFLOW")
+    assert named.len() > 0 && named[0] == "overflow"
+    assert search_lessons(s.course, "no such words at all").is_empty()
     assert search(s.groups, "no such words at all").is_empty()
     assert search(s.groups, " ").all { f => f.parts.is_empty() }
 }

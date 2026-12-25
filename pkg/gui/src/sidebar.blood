@@ -1,0 +1,152 @@
+namespace bloodletter.gui
+
+// The sidebar, which is always there: the search, the lessons, the manual and the settings.
+
+pub const SIDEBAR_W: f32 = 290.0
+
+/// The title bar on macOS, which lies on what the window draws. It takes every click there to move the
+/// window, so nothing to click may be in it. Other systems have a title bar of their own.
+pub const BUTTONS_H: f32 = 52.0
+
+pub fn draw_sidebar(mut v: ui.View<Msg>, look: Look, s: State) {
+    // On macOS the system draws the sidebar's translucent background.
+    let bg: Option<ui.Color> = if s.mac { .None } else { .Some(look.panel) }
+    v.col("sidebar", ui.Box { w: .Fixed(SIDEBAR_W), h: .Fill, style: v.style(ui.Style { bg }) }) { mut v =>
+        v.spacer("buttons", .Fill, .Fixed(if s.mac { BUTTONS_H } else { 14.0 }))
+        v.col("search", ui.Box { pad: ui.Insets { left: 12.0, top: 0.0, right: 12.0, bottom: 10.0, specified: true } }) { mut v =>
+            let field = v.style(ui.Style { bg: .Some(look.bg.with_alpha(0.35)), radius: 7.0, pad: ui.Insets.xy(10.0, 5.0), caret_ink: .Some(look.blood), ..styled(13.0, FACE_TEXT, look.ink) })
+            v.field("words", "Search", s.words, ui.FieldSpec { h: .Fixed(30.0), style: field }) { move t => .Search { words: move t } }
+        }
+        v.scroll("list", ui.Box { h: .Fill }) { mut v =>
+            v.col("all", ui.Box { pad: ui.Insets { left: 10.0, top: 0.0, right: 10.0, bottom: 20.0, specified: true } }) { mut v =>
+                if s.words.trim().is_empty() { draw_tree(mut v, look, s) } else { draw_results(mut v, look, s) }
+            }
+        }
+        hairline(mut v, look, "over-settings")
+        v.col("bottom", ui.Box { pad: ui.Insets.all(10.0) }) { mut v =>
+            v.row("settings", ui.Box { h: .Fixed(30.0), gap: 9.0, align: .Center, style: item_style(mut v, look, false, 10.0) }) { mut v =>
+                v.on_click(.Settings { pane: .General })
+                sliders(mut v, look)
+                words(mut v, "name", "Settings", 13.0, FACE_TEXT, look.ink)
+            }
+        }
+    }
+}
+
+priv fn item_style(mut v: ui.View<Msg>, look: Look, on: bool, indent: f32) -> ui.StyleId {
+    v.style(ui.Style {
+        radius: 6.0, pad: ui.Insets { left: indent, top: 4.0, right: 8.0, bottom: 4.0, specified: true }
+        bg: if on { .Some(look.stamp.with_alpha(0.22)) } else { .None }
+        hover_bg: .Some(if on { look.stamp.with_alpha(0.22) } else { look.ink.with_alpha(0.06) })
+    })
+}
+
+priv fn label(mut v: ui.View<Msg>, look: Look, key: str, name: str) {
+    v.col(key, ui.Box { pad: ui.Insets { left: 10.0, top: 14.0, right: 0.0, bottom: 5.0, specified: true } }) { mut v => words(mut v, "name", name, 11.5, FACE_BOLD, look.soft) }
+}
+
+/// A heading that folds what is under it. `note` stands at its end.
+priv fn fold(mut v: ui.View<Msg>, look: Look, s: State, id: str, name: str, note: str, due: bool) {
+    let open = s.open.contains(id)
+    v.row("s-$id", ui.Box { gap: 7.0, align: .Center, style: item_style(mut v, look, false, 8.0) }) { mut v =>
+        v.on_click(.Fold { subject: id.clone() })
+        chevron(mut v, look, open)
+        words(mut v, "name", name, 13.0, FACE_MEDIUM, look.ink)
+        v.space()
+        if due { words(mut v, "due", "Review", 11.5, FACE_BOLD, look.blood) } else if !note.is_empty() { words(mut v, "note", note, 11.5, FACE_TEXT, look.soft) }
+    }
+}
+
+/// One line that leads to a place. Long names take two lines.
+priv fn leaf(mut v: ui.View<Msg>, look: Look, key: str, name: str, on: bool, code: bool, indent: f32, move to: Place) {
+    v.row(key, ui.Box { style: item_style(mut v, look, on, indent) }) { mut v =>
+        v.on_click(.Go { to: move to })
+        let one = advance(mut v, 13.0)
+        narrow_words(mut v, "name", name, fitting(SIDEBAR_W - 28.0 - indent, one), 13.0, 19.0, if code { FACE_CODE } else { FACE_TEXT }, look.ink)
+    }
+}
+
+priv fn draw_tree(mut v: ui.View<Msg>, look: Look, s: State) {
+    leaf(mut v, look, "home", "Welcome", s.place is .Home, false, 10.0, .Home)
+    label(mut v, look, "lessons", "Lessons")
+    for subject in s.course.subjects {
+        let due = subject.concepts.any { c => is_due(c, s.course.day) }
+        let learned = subject.concepts.count { c => is_learned(c) }
+        fold(mut v, look, s, subject.id, subject.name, "$learned/${subject.concepts.len()}", due)
+        if s.open.contains(subject.id) { for c in subject.concepts { draw_concept(mut v, look, s, c) } }
+    }
+    label(mut v, look, "manual", "Manual")
+    for g in s.groups {
+        fold(mut v, look, s, g.id, g.name, "", false)
+        if !s.open.contains(g.id) { continue }
+        for p in g.pages { leaf(mut v, look, "p-${p.id}", p.name, is_page(s, p.id, .None), false, 27.0, .Manual { page: p.id.clone(), part: "" }) }
+    }
+}
+
+priv fn is_due(c: bloodletter.study.ConceptView, day: u32) -> bool { c.due_day > 0 && c.due_day <= day }
+
+priv fn is_page(s: State, id: str, part: Option<str>) -> bool {
+    match s.place {
+        .Manual { page, part: open } => page == id && (if part is .Some(p) { p == open } else { true })
+        _ => false
+    }
+}
+
+priv fn draw_concept(mut v: ui.View<Msg>, look: Look, s: State, c: bloodletter.study.ConceptView) {
+    let on = s.place is .Learn { .. } && c.id == s.concept
+    let due = is_due(c, s.course.day)
+    v.row("l-${c.id}", ui.Box { gap: 9.0, align: .Center, style: item_style(mut v, look, on, 25.0) }) { mut v =>
+        v.on_click(.Go { to: .Learn { concept: c.id.clone() } })
+        drop_of(mut v, look, c)
+        narrow_words(mut v, "name", c.name, if due { 19 } else { 25 }, 13.0, 19.0, FACE_TEXT, look.ink)
+        v.space()
+        if due { words(mut v, "due", "Review", 11.5, FACE_BOLD, look.blood) }
+    }
+}
+
+priv fn draw_results(mut v: ui.View<Msg>, look: Look, s: State) {
+    let lessons = search_lessons(s.course, s.words)
+    let found = search(s.groups, s.words)
+    if lessons.is_empty() && found.is_empty() {
+        v.col("none", ui.Box { pad: ui.Insets.xy(10.0, 14.0) }) { mut v => draw_segs(mut v, look, "text", [Seg { text: "Nothing mentions that." }], SIDEBAR_W - 40.0, 13.0, true) }
+        return
+    }
+    if lessons.len() > 0 { label(mut v, look, "lessons", "Lessons") }
+    for id in lessons { if find(s.course, id) is .Some(at) { draw_concept(mut v, look, s, s.course.subjects[at.0].concepts[at.1]) } }
+    for i in 0..found.len() {
+        let f = found[i]
+        if i == 0 || found[i - 1].group != f.group { label(mut v, look, "g-${s.groups[f.group].id}", s.groups[f.group].name) }
+        let p = s.groups[f.group].pages[f.page]
+        leaf(mut v, look, "p-${p.id}", p.name, is_page(s, p.id, .Some("")), false, 10.0, .Manual { page: p.id.clone(), part: "" })
+        for k in f.parts { leaf(mut v, look, "${p.id}/${p.parts[k].id}", p.parts[k].name, is_page(s, p.id, .Some(p.parts[k].id.clone())), p.code, 24.0, .Manual { page: p.id.clone(), part: p.parts[k].id.clone() }) }
+    }
+}
+
+priv fn chevron(mut v: ui.View<Msg>, look: Look, open: bool) {
+    let st = ui.canvas.StrokeStyle { ink: look.quiet, width: 1.6, caps: ui.CAP_ROUND }
+    v.canvas_static(if open { "open" } else { "closed" }, ui.Size { w: 10.0, h: 10.0 }) { mut c =>
+        let mid = if open { ui.canvas.Pt.new(5.0, 7.0) } else { ui.canvas.Pt.new(7.0, 5.0) }
+        let far = if open { ui.canvas.Pt.new(8.5, 3.5) } else { ui.canvas.Pt.new(3.5, 8.5) }
+        c.line(if open { ui.canvas.Pt.new(1.5, 3.5) } else { ui.canvas.Pt.new(3.5, 1.5) }, mid, st)
+        c.line(mid, far, st)
+    }
+}
+
+/// The picture for the settings: three lines with a knob on each.
+priv fn sliders(mut v: ui.View<Msg>, look: Look) {
+    let line = ui.canvas.StrokeStyle { ink: look.soft, width: 1.5, caps: ui.CAP_ROUND }
+    let knob = ui.canvas.StrokeStyle { ink: look.soft, width: 4.5, caps: ui.CAP_ROUND }
+    v.canvas_static("sliders", ui.Size { w: 16.0, h: 16.0 }) { mut c =>
+        for i in 0..3u64 {
+            let y = 3.0 + 5.0 * i.to_f32()
+            let x: f32 = if i == 1 { 5.0 } else { 11.0 }
+            c.line(ui.canvas.Pt.new(1.5, y), ui.canvas.Pt.new(14.5, y), line)
+            c.line(ui.canvas.Pt.new(x, y), ui.canvas.Pt.new(x + 0.1, y), knob)
+        }
+    }
+}
+
+/// The names of the sidebar's list and of a row in it: `home`, `l-LESSON` or `p-PAGE`.
+pub fn list_area() -> ui.Id { ui.key("root").child("sidebar").child("list") }
+
+pub fn list_row(id: str) -> ui.Id { list_area().child("all").child(id) }

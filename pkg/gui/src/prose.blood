@@ -15,7 +15,6 @@ pub enum Place {
     Learn { concept: str }
     /// A page of the manual, or its list when `page` is empty. `part` is a place on the page, or empty.
     Manual { page: str, part: str }
-    About
 }
 
 @derive(Eq, Show)

@@ -1,25 +1,11 @@
 namespace bloodletter.gui
 
-priv const LIST_W: f32 = 290.0
-/// Narrower windows fold the list of lessons away.
-priv const WIDE: f32 = 1150.0
-
 pub fn draw_learn(mut v: ui.View<Msg>, look: Look, s: State, w: f32) {
-    let wide = w >= WIDE
-    let list = wide || s.listed
-    let room = if list { w - LIST_W - 1.0 } else { w }
-    let left = std.f32.round(room * 5.0 / 12.0)
+    let left = std.f32.round(w * 5.0 / 12.0)
     v.row("learn", ui.Box { h: .Fill }) { mut v =>
-        if list {
-            draw_list(mut v, look, s)
-            upright(mut v, look, "edge")
-        }
-        // With the list open in a narrow window, the lesson makes room for the exercise.
-        if wide || !s.listed {
-            v.scroll("lesson-${s.concept}", ui.Box { w: .Fixed(left), h: .Fill }) { mut v => draw_lesson(mut v, look, s, left, wide) }
-            upright(mut v, look, "middle")
-            draw_bench(mut v, look, s, room - left - 1.0)
-        } else { draw_bench(mut v, look, s, room) }
+        v.scroll("lesson-${s.concept}", ui.Box { w: .Fixed(left), h: .Fill }) { mut v => draw_lesson(mut v, look, s, left) }
+        upright(mut v, look, "middle")
+        draw_bench(mut v, look, s, w - left - 1.0)
     }
 }
 
@@ -36,51 +22,12 @@ priv fn drop_of(mut v: ui.View<Msg>, look: Look, c: bloodletter.study.ConceptVie
     drop(mut v, look, "drop", 17.0, fill, c.level == bloodletter.core.Level.Kept, name)
 }
 
-priv fn draw_list(mut v: ui.View<Msg>, look: Look, s: State) {
-    let head = v.style(ui.Style { pad: ui.Insets.xy(10.0, 8.0), hover_bg: .Some(look.wash) })
-    let item = ui.Style { pad: ui.Insets.xy(10.0, 7.0), hover_bg: .Some(look.sunk) }
-    let plain_item = v.style(item)
-    let here = v.style(ui.Style { bg: .Some(look.wash), hover_bg: .Some(look.wash), ..item })
-    v.scroll("lessons", ui.Box { w: .Fixed(LIST_W), h: .Fill }) { mut v =>
-        v.col("all", ui.Box { pad: ui.Insets.xy(10.0, 12.0) }) { mut v =>
-            for subject in s.course.subjects {
-                let due = subject.concepts.any { c => c.due_day > 0 && c.due_day <= s.course.day }
-                let learned = subject.concepts.count { c => is_learned(c) }
-                v.row("s-${subject.id}", ui.Box { style: head, gap: 10.0, align: .Center }) { mut v =>
-                    v.on_click(.Fold { subject: subject.id.clone() })
-                    words(mut v, "name", std.text.upper(subject.name), 14.0, FACE_HEAD, look.ink)
-                    if due { words(mut v, "due", "Review", 12.5, FACE_BOLD, look.blood) }
-                    v.space()
-                    words(mut v, "count", "$learned of ${subject.concepts.len()}", 13.0, FACE_TEXT, look.soft)
-                }
-                if !s.open.contains(subject.id) { continue }
-                v.col("c-${subject.id}", ui.Box { pad: ui.Insets { left: 0.0, top: 2.0, right: 0.0, bottom: 12.0, specified: true } }) { mut v =>
-                    for c in subject.concepts {
-                        let on = c.id == s.concept
-                        v.row(c.id, ui.Box { style: if on { here } else { plain_item }, gap: 10.0, align: .Center }) { mut v =>
-                            v.on_click(.Go { to: .Learn { concept: c.id.clone() } })
-                            drop_of(mut v, look, c)
-                            let back = c.due_day > 0 && c.due_day <= s.course.day
-                            narrow_words(mut v, "name", c.name, if back { 20 } else { 26 }, 14.0, 20.0, if on { FACE_MEDIUM } else { FACE_TEXT }, if on { look.ink } else { look.soft })
-                            v.space()
-                            if back { words(mut v, "due", "Review", 12.5, FACE_BOLD, look.blood) }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-priv fn draw_lesson(mut v: ui.View<Msg>, look: Look, s: State, w: f32, wide: bool) {
+priv fn draw_lesson(mut v: ui.View<Msg>, look: Look, s: State, w: f32) {
     let .Some(at) = find(s.course, s.concept) else { return }
     let c = s.course.subjects[at.0].concepts[at.1]
-    let inner = w - 68.0
-    v.col("text", ui.Box { pad: ui.Insets { left: 34.0, top: 30.0, right: 34.0, bottom: 50.0, specified: true } }) { mut v =>
-        if !wide {
-            push_button(mut v, look, "list", "All lessons", .Plain, .List)
-            v.spacer("under", .Fill, .Fixed(18.0))
-        }
+    let side: f32 = if w < 420.0 { 22.0 } else { 34.0 }
+    let inner = w - 2.0 * side
+    v.col("text", ui.Box { pad: ui.Insets { left: side, top: 30.0, right: side, bottom: 50.0, specified: true } }) { mut v =>
         let status = if is_partly(c) { "Partly solved" } else {
             match c.level { .Unseen => "Not started", .Read => "Read, not solved yet", .Helped => "Solved with help", .Alone => "Solved alone", .Kept => "Remembered" }
         }
@@ -164,7 +111,7 @@ priv fn draw_bench(mut v: ui.View<Msg>, look: Look, s: State, w: f32) {
 /// The editor's scrolled area has a name of its own for each text, so that each starts at the top.
 priv fn editor_name(s: State) -> str { "edit-${s.exercise}-${match s.tab { .Code => "code", .Tests => "tests", .Solution => "solution" }}" }
 
-pub fn editor_scroll(s: State) -> ui.Id { ui.key("root").child("learn").child("bench").child(editor_name(s)) }
+pub fn editor_scroll(s: State) -> ui.Id { content().child("learn").child("bench").child(editor_name(s)) }
 
 priv fn draw_result(mut v: ui.View<Msg>, look: Look, s: State, w: f32) {
     let passed = s.verdict is .Some(p) && p.state == "passed"

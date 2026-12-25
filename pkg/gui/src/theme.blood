@@ -1,0 +1,45 @@
+namespace bloodletter.gui
+
+// Blood's `ui` sets a window's theme but can't tell which one the system has, so this asks the system.
+
+// What `std.os.target_os` says.
+pub const LINUX: u8 = 0
+pub const MACOS: u8 = 1
+pub const WINDOWS: u8 = 2
+
+/// What the learner chose.
+@derive(Copy, Eq, Show)
+pub enum Theme { System, Light, Dark }
+
+/// Reads the theme as it is kept. Without one, the app follows the system.
+pub fn Theme.named(name: str) -> Theme { match name { "light" => .Light, "dark" => .Dark, _ => .System } }
+
+/// The name to keep. It is empty for `System`, which forgets the choice.
+pub fn Theme.name(t: Theme) -> str { match t { .System => "", .Light => "light", .Dark => "dark" } }
+
+/// Whether the system is light now, or `.None` when it doesn't say.
+pub fn system_light(os: u8) -> Option<bool> needs { std.sys.Process } {
+    let line: Vec<str> = match os {
+        MACOS => ["/usr/bin/defaults", "read", "-g", "AppleInterfaceStyle"]
+        LINUX => ["gsettings", "get", "org.gnome.desktop.interface", "color-scheme"]
+        WINDOWS => ["reg", "query", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", "/v", "AppsUseLightTheme"]
+        _ => return .None
+    }
+    let said = try {
+        std.sys.Process.run_status(std.sys.Command {
+            program: line[0].clone(), args: [a.clone() for a in line[1..]], cwd: ".", stdout: .Capture, stderr: .Capture, timeout_ns: 2_000_000_000
+        })?
+    } catch { std.sys.IoError { .. } => return .None }
+    says_light(os, std.text.from_utf8_lossy(said.stdout))
+}
+
+/// What the answer of the system means.
+pub fn says_light(os: u8, answer: str) -> Option<bool> {
+    match os {
+        // macOS has this setting only while it is dark.
+        MACOS => .Some(!answer.contains("Dark"))
+        LINUX => if answer.contains("prefer-dark") { .Some(false) } else if answer.contains("default") || answer.contains("prefer-light") { .Some(true) } else { .None }
+        WINDOWS => if answer.contains("0x0") { .Some(false) } else if answer.contains("0x1") { .Some(true) } else { .None }
+        _ => .None
+    }
+}

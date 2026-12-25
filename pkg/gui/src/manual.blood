@@ -41,6 +41,7 @@ pub struct Entry {
 
 /// The pages of the manual under one name.
 pub struct Group {
+    pub id: str
     pub name: str
     pub about: str
     pub pages: Vec<Page>
@@ -59,17 +60,8 @@ pub struct Page {
 
 pub struct Part { pub id: str, pub name: str, pub words: str }
 
-/// All pages. Those about the language are made of the lessons, except the lessons about the library.
-pub fn groups_of(course: bloodletter.study.Course, m: Manual) -> Vec<Group> {
-    let language: Vec<Page> = []
-    for s in course.subjects {
-        if s.id == "toolbox" { continue }
-        language.push(Page {
-            id: "lessons-${s.id}", name: s.name.clone(), about: s.about.clone(), code: false
-            parts: [Part { id: c.id.clone(), name: c.name.clone(), words: c.idea.clone() } for c in s.concepts]
-            text: std.text.join([c.idea.clone() for c in s.concepts], "\n")
-        })
-    }
+/// All pages.
+pub fn groups_of(m: Manual) -> Vec<Group> {
     let library: Vec<Page> = []
     for p in m.library {
         library.push(Page {
@@ -85,9 +77,8 @@ pub fn groups_of(course: bloodletter.study.Course, m: Manual) -> Vec<Group> {
         }
     }
     [
-        Group { name: "Language", about: "What each lesson explains, to look up later.", pages: move language }
-        Group { name: "Standard library", about: "The functions you need most, each with an example.", pages: move library }
-        Group { name: "Blood's own guides", about: "Written by the makers of Blood for experienced developers and AI agents. They are short on explanation.", pages: move guides }
+        Group { id: "library", name: "Standard library", about: "The functions you need most, each with an example.", pages: move library }
+        Group { id: "guides", name: "Blood's own guides", about: "Written by the makers of Blood for experienced developers and AI agents. They are short on explanation.", pages: move guides }
     ]
 }
 
@@ -116,6 +107,18 @@ pub fn search(groups: Vec<Group>, words: str) -> Vec<Found> {
     out
 }
 
+/// Ids of the lessons that mention `words`: by name if any is, or else in their text.
+pub fn search_lessons(course: bloodletter.study.Course, words: str) -> Vec<str> {
+    let wanted = std.text.lower(words.trim())
+    let named: Vec<str> = []
+    let told: Vec<str> = []
+    if wanted.is_empty() { return named }
+    for subject in course.subjects { for c in subject.concepts {
+        if says(c.name, wanted) { named.push(c.id.clone()) } else if says(c.idea, wanted) { told.push(c.id.clone()) }
+    } }
+    if named.is_empty() { told } else { named }
+}
+
 priv fn says(text: str, wanted: str) -> bool { std.text.lower(text).contains(wanted) }
 
 /// Where a lesson's reader can read on: the page and its name.
@@ -128,19 +131,6 @@ pub fn further(concept: str, topic: str, m: Manual) -> Option<(str, str)> {
 /// What a page shows. Empty when there is no page `id`.
 pub fn page_blocks(id: str, course: bloodletter.study.Course, m: Manual) -> Vec<Block> {
     let out: Vec<Block> = []
-    for s in course.subjects {
-        if id != "lessons-${s.id}" { continue }
-        out.push(Block.heading(1, s.name))
-        out.push(Block.para([Seg { text: s.about.clone() }]))
-        for c in s.concepts {
-            out.push(Block { kind: .Rule })
-            out.push(Block { id: c.id.clone(), ..Block.heading(2, c.name) })
-            out.append_move(parse(c.idea))
-            out.push(Block.code(c.example))
-            out.push(Block.para([Seg { text: "Open the lesson", tone: .Link, to: .Some(.Learn { concept: c.id.clone() }) }]))
-        }
-        return out
-    }
     for p in m.library {
         if p.id != id { continue }
         out.push(Block.heading(1, p.name))

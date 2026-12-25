@@ -31,7 +31,7 @@ One interface, the rules and lessons in Blood, and two ways to run them.
 
 There is no Electron and no bundled browser. The window uses WebKitGTK on Linux and WKWebView on macOS.
 
-It looks like blood-lang.org: the same fonts, black and red, and capitals for headings. It is dark until someone chooses the light theme. The home page says what the course is. Someone who has solved or read nothing yet sees it first, and everyone else goes straight to their next lesson. Code and signatures are never shown in capitals, because Blood tells capitals and small letters apart. A pass is green, so that it doesn't look like an error.
+It looks like blood-lang.org: the same fonts, black and red, and capitals for headings. It is dark until someone chooses the light theme. The native app follows the system until someone chooses a theme in its settings. The home page says what the course is. Someone who has solved or read nothing yet sees it first, and everyone else goes straight to their next lesson. Code and signatures are never shown in capitals, because Blood tells capitals and small letters apart. A pass is green, so that it doesn't look like an error.
 
 **Website.** The `blood-web` package is Blood's own compiler as WebAssembly. It runs in a worker, checks against the released standard library and gives the same answers as the native compiler for every exercise. It arrives when the learner opens their first exercise, about 17 MB, and stays on their device, as the rest of the site does, so later visits need no connection. A new version arrives in the background. It is used from the next visit or reload, or at once when the learner chooses Update. Learners' code never leaves the page.
 
@@ -60,6 +60,8 @@ An **exercise** belongs to one concept and has a prompt, starting code, a soluti
 A **pack** holds the concepts and exercises for one language or library, where its manual comes from, and how to check code. Blood is one pack and each library is another. Keep this boundary clear, but don't build support for other languages before Blood works.
 
 The manual has three parts. The pages about the language are made of the lessons. The pages about the standard library are ours, for learners, with signatures from the pinned toolchain and examples that it runs. Blood's own guides come last, unchanged, because they are written for people and AI agents who know the language. The tutor reads those.
+
+The native app looks like a desktop app, not like a website. A sidebar is always there, with the search, the lessons and the manual. The lessons are not in its manual a second time, because the same search finds them. The settings, the shortcuts and what the app is about have a window of their own, which opens from the bottom of the sidebar. No controls lie in the title bar.
 
 The Blood pack takes its facts from the pinned toolchain: `blood guide TOPIC --json`, `share/skill/std.sig`, `share/skill/pkg.sig`, `share/skill/references/errors.md`, and for changes `share/migrations/UPGRADE.md` and `share/migrations/api-diff.txt`.
 

@@ -1,0 +1,107 @@
+namespace bloodletter.gui
+
+// The settings, in a window of their own.
+
+pub const SETTINGS_W: f32 = 620.0
+pub const SETTINGS_H: f32 = 660.0
+
+pub fn draw_settings(s: State, mut v: ui.View<Msg>) {
+    let look = Look.of(s.light)
+    let w = v.width()
+    v.col("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(look.bg) }) }) { mut v =>
+        v.row("tabs", ui.Box { gap: 26.0, justify: .Center, pad: ui.Insets { left: 0.0, top: if s.mac { 28.0 } else { 6.0 }, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+            tab(mut v, look, "general", "General", s.pane is .General, .Turn { pane: .General })
+            tab(mut v, look, "keys", "Shortcuts", s.pane is .Keys, .Turn { pane: .Keys })
+            tab(mut v, look, "about", "About", s.pane is .About, .Turn { pane: .About })
+        }
+        hairline(mut v, look, "under-tabs")
+        match s.pane {
+            .General => draw_general(mut v, look, s, w)
+            .Keys => draw_keys(mut v, look, s)
+            .About => draw_about(mut v, look, s, w)
+        }
+    }
+    v.key(.Escape, ui.Mods {}, .CloseSettings)
+}
+
+/// A setting: its name on the left, and what `body` draws on the right.
+priv fn setting(mut v: ui.View<Msg>, look: Look, key: str, name: str, body: |mut ui.View<Msg>| -> ()) {
+    v.row(key, ui.Box { gap: 18.0 }) { mut v =>
+        v.text_box("name", name, .Fixed(130.0), .Fixed(30.0), v.style(ui.Style { text_align: .Some(.Right), ..styled(13.5, FACE_TEXT, look.ink) }))
+        v.col("value", ui.Box { gap: 8.0 }) { mut v => body(mut v) }
+    }
+}
+
+priv fn draw_general(mut v: ui.View<Msg>, look: Look, s: State, w: f32) {
+    let room = w - 40.0 - 148.0 - 40.0
+    v.col("general", ui.Box { gap: 26.0, pad: ui.Insets.xy(40.0, 34.0) }) { mut v =>
+        setting(mut v, look, "theme", "Theme") { mut v =>
+            let frame = v.style(ui.Style { bg: .Some(look.sunk), radius: 7.0, pad: ui.Insets.all(2.0) })
+            v.row("choice", ui.Box { w: .Hug, style: frame }) { mut v =>
+                for t in [Theme.System, Theme.Light, Theme.Dark] {
+                    let on = s.theme == t
+                    let style = v.style(ui.Style {
+                        radius: 5.0, pad: ui.Insets.xy(16.0, 5.0), bg: .Some(if on { look.stamp } else { ui.Color.clear() }), hover_bg: .Some(if on { look.stamp } else { look.line })
+                        ..styled(13.0, FACE_MEDIUM, if on { look.on_stamp } else { look.ink })
+                    })
+                    let name = match t { .System => "System", .Light => "Light", .Dark => "Dark" }
+                    v.button_styled(std.text.lower(name), name, style, .Theme { theme: t })
+                }
+            }
+            draw_segs(mut v, look, "note", [Seg { text: "System follows the light or dark setting of this computer." }], room, 12.5, true)
+        }
+        setting(mut v, look, "progress", "Your progress") { mut v =>
+            draw_segs(mut v, look, "note", [Seg { text: "Saved on this computer only, in this folder:" }], room, 12.5, true)
+            draw_segs(mut v, look, "folder", [Seg { text: s.home.clone(), tone: .Code }], room, 12.5, false)
+            v.row("copy", ui.Box { w: .Hug }) { mut v => push_button(mut v, look, "copy", "Copy the path", .Plain, .CopyText { text: s.home.clone() }) }
+        }
+    }
+}
+
+priv fn draw_keys(mut v: ui.View<Msg>, look: Look, s: State) {
+    let cmd = if s.mac { "Cmd" } else { "Ctrl" }
+    let keys = [
+        ("$cmd Enter", "Check your code")
+        ("$cmd /", "Turn lines into comments, and back")
+        ("Tab", "Indent")
+        ("Shift Tab", "Indent less")
+        ("$cmd Z", "Undo")
+        (if s.mac { "Shift Cmd Z" } else { "Ctrl Y" }, "Redo")
+        ("$cmd 1", "The open lesson")
+        ("$cmd 2", "The manual")
+        ("$cmd ,", "Settings")
+    ]
+    v.col("keys", ui.Box { gap: 9.0, pad: ui.Insets.xy(40.0, 30.0) }) { mut v =>
+        for i in 0..keys.len() {
+            v.row_ix(i, ui.Box { gap: 18.0 }) { mut v =>
+                v.text_box("key", keys[i].0, .Fixed(130.0), .Fixed(22.0), v.style(ui.Style { text_align: .Some(.Right), ..styled(13.5, FACE_MEDIUM, look.blood) }))
+                v.text_box("does", keys[i].1, .Fill, .Fixed(22.0), v.style(styled(13.5, FACE_TEXT, look.ink)))
+            }
+        }
+    }
+}
+
+priv fn draw_about(mut v: ui.View<Msg>, look: Look, s: State, w: f32) {
+    let text = r#"Blood is a systems programming language: programs in it compile to native code or WebAssembly. Like Rust, it checks at compile time who owns each value, so it needs no garbage collector. Unlike Rust, it has no lifetime parameters.
+
+Its makers call it early pre-alpha, say that its ownership checks have known gaps, and advise against using it in production. Later versions will change things.
+
+Solving an exercise alone counts for more than solving it with help, and lessons come back for review after 1, 3, 9, 27 and 81 days.
+
+The app includes the compiler and never connects to a network. There is no account and no tracking. This window is written in Blood too, with Blood's own `ui` package.
+
+Bloodletter is open source under the MIT license: `github.com/aewing/bloodletter`. It isn't made by the makers of Blood."#
+    v.scroll("about", ui.Box { h: .Fill }) { mut v =>
+        v.col("page", ui.Box { gap: 6.0, pad: ui.Insets { left: 40.0, top: 28.0, right: 40.0, bottom: 34.0, specified: true } }) { mut v =>
+            v.row("mark", ui.Box { gap: 12.0, align: .Center }) { mut v =>
+                drop(mut v, look, "drop", 40.0, 1.0, false, "")
+                v.col("names", ui.Box { gap: 2.0 }) { mut v =>
+                    words(mut v, "name", "BLOODLETTER", 27.0, FACE_TITLE, look.stamp)
+                    words(mut v, "version", "Version ${bloodletter.app.VERSION}, with Blood ${s.manual.version}", 12.5, FACE_TEXT, look.soft)
+                }
+            }
+            v.spacer("gap", .Fill, .Fixed(12.0))
+            draw_blocks(mut v, look, parse(text), w - 80.0, 13.5)
+        }
+    }
+}

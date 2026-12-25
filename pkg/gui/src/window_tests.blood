@@ -79,7 +79,7 @@ priv fn Desk.click_on(mut d: Desk, id: ui.Id) {
     d.click(r.x + r.w / 2.0, r.y + r.h / 2.0)
 }
 
-priv fn bench() -> ui.Id { ui.key("root").child("learn").child("bench") }
+priv fn bench() -> ui.Id { content().child("learn").child("bench") }
 
 test "clicking in the editor puts the caret there, and typing goes in" {
     let d = desk(.Learn { concept: "functions" })
@@ -146,25 +146,79 @@ test "the editor scrolls so that the caret stays in view" {
 test "a link to a part of a page scrolls to it" {
     let d = desk(.Manual { page: "std-text", part: "std.text.x9" })
     let r = d.where_is(manual_part("std-text", "std.text.x9"))
-    assert r.y > 40.0 && r.y < 160.0
+    assert r.y >= 0.0 && r.y < 120.0
 }
 
 test "the search field narrows the list" {
     let d = desk(.Manual { page: "", part: "" })
-    d.click_on(ui.key("root").child("manual").child("side").child("search").child("words"))
+    d.click_on(ui.key("root").child("sidebar").child("search").child("words"))
     d.type("text.x7")
     assert d.s.words == "text.x7"
 }
 
-test "a narrow window folds the list of lessons away, and shows it on demand" {
-    let d = desk(.Learn { concept: "functions" }, 1000.0)
-    let list = ui.key("root").child("learn").child("lessons")
-    assert d.scene.rect_of(list).is_none()
-    d.click_on(ui.key("root").child("learn").child("lesson-functions").child("text").child("list"))
-    assert d.scene.rect_of(list).is_some()
-    d.click_on(list.child("all").child("c-basics").child("numbers"))
-    assert d.s.concept == "numbers"
-    assert d.scene.rect_of(list).is_none()
+test "the sidebar shows the open place, and leads to the others" {
+    let d = desk(.Learn { concept: "borrow" })
+    let list = d.where_is(list_area())
+    let row = d.where_is(list_row("l-borrow"))
+    assert row.y >= list.y && row.y + row.h <= list.y + list.h
+    d.key(.Char { ch: '2' }, ui.Mods { cmd: true })
+    assert d.s.place is .Manual { .. }
+    assert d.scene.rect_of(list_area()).is_some()
+    d.s.update(.Go { to: .Manual { page: "std-text", part: "" } })
+    d.show()
+    d.click_on(list_row("home"))
+    assert d.s.place is .Home
+}
+
+test "the search finds lessons too" {
+    let d = desk(.Home)
+    d.click_on(ui.key("root").child("sidebar").child("search").child("words"))
+    d.type("borrow")
+    d.click_on(list_row("l-borrow"))
+    assert d.s.place is .Learn { .. } && d.s.concept == "borrow"
+}
+
+test "the settings open from the sidebar and with Cmd and a comma" {
+    let d = desk(.Home)
+    d.click_on(ui.key("root").child("sidebar").child("bottom").child("settings"))
+    assert d.s.settings_open && d.s.pane == Pane.General
+    let first = d.s.settings
+    d.key(.Char { ch: ',' }, ui.Mods { cmd: true })
+    assert d.s.settings > first
+    d.s.update(.CloseSettings)
+    assert !d.s.settings_open
+}
+
+priv fn paint_settings(s: State, mut v: ui.View<Msg>) { draw_settings(s, mut v) }
+
+test "the settings have tabs, and one chooses the theme" {
+    let d = desk(.Home)
+    d.s.mac = true
+    let scene = ui.Scene.open<Msg>(1024, SETTINGS_W, SETTINGS_H)
+    let shell = ui.FakeShell {}
+    for pane in [Pane.Keys, Pane.About, Pane.General] {
+        d.s.update(.Settings { pane })
+        scene.invalidate()
+        let _ = scene.step_with(d.s, mut shell, ui.OutlineText {}, paint_settings)
+        assert scene.node_count() > 20 && scene.node_count() < 1024
+    }
+    let tab = scene.rect_of(ui.key("root").child("tabs").child("keys")) ?? ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    assert tab.y >= 28.0
+    scene.input_with(mut d.s, .Move { x: tab.x + 9.0, y: tab.y + 9.0 }, paint_settings, react)
+    scene.input_with(mut d.s, .Down { x: tab.x + 9.0, y: tab.y + 9.0 }, paint_settings, react)
+    scene.input_with(mut d.s, .Up { x: tab.x + 9.0, y: tab.y + 9.0 }, paint_settings, react)
+    assert d.s.pane == Pane.Keys
+    d.s.update(.Turn { pane: .General })
+    scene.invalidate()
+    let _ = scene.step_with(d.s, mut shell, ui.OutlineText {}, paint_settings)
+    let light = ui.key("root").child("general").child("theme").child("value").child("choice").child("light")
+    let at = scene.rect_of(light) ?? ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+    let x = at.x + at.w / 2.0
+    let y = at.y + at.h / 2.0
+    scene.input_with(mut d.s, .Move { x, y }, paint_settings, react)
+    scene.input_with(mut d.s, .Down { x, y }, paint_settings, react)
+    scene.input_with(mut d.s, .Up { x, y }, paint_settings, react)
+    assert d.s.theme == Theme.Light && d.s.light
 }
 
 test "asking for the solution needs a second click" {
@@ -177,7 +231,7 @@ test "asking for the solution needs a second click" {
 }
 
 test "every page fits in what the window has room for" {
-    for place in [Place.Home, Place.About, Place.Manual { page: "", part: "" }, Place.Manual { page: "lessons-ownership", part: "" }, Place.Learn { concept: "borrowing" }] {
+    for place in [Place.Home, Place.Manual { page: "", part: "" }, Place.Manual { page: "std-text", part: "" }, Place.Learn { concept: "borrow" }] {
         let d = desk(place)
         assert d.scene.node_count() > 50 && d.scene.node_count() < 4096
     }
@@ -185,11 +239,10 @@ test "every page fits in what the window has room for" {
 
 test "nothing lies under the window's buttons on macOS" {
     let d = desk(.Learn { concept: "functions" })
-    let header = ui.key("root").child("header")
-    assert d.where_is(header).y == 0.0
     d.s.mac = true
     d.show()
-    assert d.where_is(header).y == 28.0
+    assert d.where_is(ui.key("root").child("sidebar").child("search")).y >= BUTTONS_H
+    assert d.where_is(bench()).y >= BUTTONS_H
 }
 
 test "Ctrl moves by words and to the ends outside of macOS" {

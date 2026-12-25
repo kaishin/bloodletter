@@ -8,11 +8,14 @@ pub enum Tab { Code, Tests, Solution }
 
 pub enum Msg {
     Go { to: Place }
-    Theme
+    Theme { theme: Theme }
+    /// Opens the settings, or brings them to the front.
+    Settings { pane: Pane }
+    /// Shows another part of the settings, which are open.
+    Turn { pane: Pane }
+    CloseSettings
     /// Folds or unfolds a subject in the list of lessons.
     Fold { subject: str }
-    /// Shows or hides the list of lessons in a narrow window.
-    List
     Pick { exercise: str }
     Show { tab: Tab }
     Type { edit: Edit, cols: u64 }
@@ -32,6 +35,7 @@ pub enum Msg {
     MarkRead
     Search { words: str }
     Tick
+    LookAtSystem
 }
 
 /// What only the program around the window can do.
@@ -44,6 +48,8 @@ pub enum Ask {
     Keep { name: str, text: str }
     CopyText { text: str }
     Paste { cols: u64 }
+    /// Asks the system whether it is light.
+    LookAtSystem
 }
 
 /// What the compiler said about an answer.
@@ -56,11 +62,24 @@ pub struct Verdict {
     pub code: str
 }
 
+/// The parts of the settings.
+@derive(Copy, Eq, Show)
+pub enum Pane { General, Keys, About }
+
 pub struct State {
     pub course: bloodletter.study.Course
     pub manual: Manual
     pub groups: Vec<Group>
     pub place: Place
+    /// The number of the settings window, which is another one each time it opens.
+    pub settings: u64 = 0
+    pub settings_open: bool = false
+    pub pane: Pane = .General
+    /// The folder with the progress, to show it.
+    pub home: str = ""
+    pub theme: Theme = .System
+    /// Whether the system is light, and whether the window is.
+    pub system_light: bool = false
     pub light: bool = false
     /// Whether this is macOS, where the window's buttons lie on what the window draws and editors have
     /// keys of their own.
@@ -76,7 +95,8 @@ pub struct State {
     pub errors: Vec<(str, Vec<Block>)> = []
     pub prompt: Vec<Block> = []
     pub open: Vec<str> = []
-    pub listed: bool = false
+    /// Whether the open place has to be in view in the sidebar.
+    pub reveal: bool = true
 
     pub editor: Editor
     pub tests: Editor
@@ -110,10 +130,10 @@ pub struct State {
 
 pub fn State.new(move course: bloodletter.study.Course, move manual: Manual, move notes: std.Map<str, str>) -> State {
     let fresh = is_fresh(course)
-    let light = notes.lookup("theme") == .Some("light")
-    let groups = groups_of(course, manual)
+    let theme = Theme.named(notes.lookup("theme") ?? "")
+    let groups = groups_of(manual)
     let s = State {
-        course: move course, manual: move manual, groups: move groups, notes: move notes, light
+        course: move course, manual: move manual, groups: move groups, notes: move notes, theme, light: theme is .Light
         place: .Home, editor: Editor.new(""), tests: Editor.new("", true)
     }
     s.go(if fresh { .Home } else { .Learn { concept: "" } })
@@ -154,12 +174,22 @@ priv fn draft_name(exercise: str) -> str { "draft.$exercise" }
 pub fn State.update(mut s: State, move msg: Msg) {
     match move msg {
         .Go { to } => s.go(to)
-        .Theme => {
-            s.light = !s.light
-            s.asks.push(.Keep { name: "theme", text: if s.light { "light" } else { "dark" } })
+        .Theme { theme } => {
+            s.theme = theme
+            s.asks.push(.Keep { name: "theme", text: s.theme.name() })
+            // The system may have changed while the app didn't follow it.
+            if s.theme is .System { s.asks.push(.LookAtSystem) }
+            s.take_system(s.system_light)
         }
+        .Settings { pane } => {
+            // `ui` can't raise a window, but one with a new number opens in front.
+            s.settings += 1
+            s.settings_open = true
+            s.pane = pane
+        }
+        .Turn { pane } => s.pane = pane
+        .CloseSettings => s.settings_open = false
         .Fold { subject } => if s.open.contains(subject) { s.open = [o.clone() for o in s.open if o != subject] } else { s.open.push(subject.clone()) }
-        .List => s.listed = !s.listed
         .Pick { exercise } => s.pick(exercise)
         .Show { tab } => {
             s.tab = tab
@@ -204,23 +234,31 @@ pub fn State.update(mut s: State, move msg: Msg) {
         .MarkRead => s.asks.push(.Record { kind: "explained", concept: s.concept.clone(), exercise: "" })
         .Search { words } => s.words = words.clone()
         .Tick => if s.unsaved { s.save_draft() }
+        .LookAtSystem => s.asks.push(.LookAtSystem)
     }
+}
+
+/// Takes in whether the system is light, which counts only while the app follows it.
+pub fn State.take_system(mut s: State, light: bool) {
+    s.system_light = light
+    s.light = match s.theme { .System => light, .Light => true, .Dark => false }
 }
 
 priv fn State.go(mut s: State, to: Place) {
     s.save_draft()
     s.jump = ""
+    s.reveal = true
     s.asks.push(.Reload)
     match to {
         .Learn { concept } => {
             let id = if !concept.is_empty() { concept.clone() } else if !s.concept.is_empty() { s.concept.clone() } else { s.course.next.clone() }
             if find(s.course, id).is_none() { id = s.course.subjects[0].concepts[0].id.clone() }
             s.open_lesson(id)
-            s.listed = false
             s.place = .Learn { concept: move id }
         }
         .Manual { page, part } => {
             if s.place is .Manual { page: old, .. } && old == page {} else { s.page = page_blocks(page, s.course, s.manual) }
+            for g in s.groups { if (g.pages.any { p => p.id == page }) && !s.open.contains(g.id) { s.open.push(g.id.clone()) } }
             s.jump = part.clone()
             s.place = to.clone()
         }

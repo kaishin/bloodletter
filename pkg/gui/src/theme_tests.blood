@@ -1,0 +1,39 @@
+namespace bloodletter.gui
+
+test "each system says in its own way whether it is light" {
+    assert says_light(MACOS, "Dark\n") == .Some(false)
+    assert says_light(MACOS, "") == .Some(true)
+    assert says_light(LINUX, "'prefer-dark'\n") == .Some(false)
+    assert says_light(LINUX, "'default'\n") == .Some(true)
+    assert says_light(LINUX, "") == .None
+    assert says_light(WINDOWS, "    AppsUseLightTheme    REG_DWORD    0x0") == .Some(false)
+    assert says_light(WINDOWS, "    AppsUseLightTheme    REG_DWORD    0x1") == .Some(true)
+}
+
+test "the app follows the system until someone chooses a theme" {
+    let s = started(bloodletter.core.Progress.new())
+    assert s.theme == Theme.System
+    s.take_system(true)
+    assert s.light
+    s.take_system(false)
+    assert !s.light
+    s.update(.Theme { theme: .Light })
+    assert s.theme == Theme.Light && s.light
+    s.update(.Theme { theme: .Dark })
+    s.take_system(true)
+    assert s.theme == Theme.Dark && !s.light
+    s.update(.Theme { theme: .System })
+    assert s.theme == Theme.System && s.light
+}
+
+test "a chosen theme is kept, and following the system forgets it" {
+    let notes = std.Map.new<str, str>()
+    notes.insert("theme", "light")
+    let s = State.new(bloodletter.study.course(bloodletter.core.Progress.new(), [], 100), empty_manual(), move notes)
+    assert s.theme == Theme.Light && s.light
+    s.update(.Theme { theme: .Dark })
+    s.update(.Theme { theme: .System })
+    let kept: Vec<str> = []
+    for a in s.asks { if a is .Keep { name, text } && name == "theme" { kept.push(text.clone()) } }
+    assert kept == ["dark", ""]
+}
