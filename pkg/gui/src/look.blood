@@ -1,0 +1,170 @@
+namespace bloodletter.gui
+
+// The colours and fonts of blood-lang.org, and the pieces that every part of the window is made of.
+
+pub const FACE_TEXT: u8 = 16
+pub const FACE_MEDIUM: u8 = 17
+pub const FACE_BOLD: u8 = 18
+pub const FACE_ITALIC: u8 = 19
+pub const FACE_HEAD: u8 = 20
+pub const FACE_TITLE: u8 = 21
+/// The text font without ligatures, which would hide the characters that a learner has to type.
+pub const FACE_CODE: u8 = 22
+
+/// The font files beside the program, and the face that each one is.
+pub fn font_files() -> Vec<(u8, str)> {
+    [
+        (FACE_TEXT, "openmono-kinky-400.woff2")
+        (FACE_MEDIUM, "openmono-brand-500.woff2")
+        (FACE_BOLD, "openmono-brand-700.woff2")
+        (FACE_ITALIC, "openmono-kinky-400i.woff2")
+        (FACE_HEAD, "openmono-cond-500.woff2")
+        (FACE_TITLE, "anton.woff2")
+        (FACE_CODE, "openmono-kinky-400.woff2")
+    ]
+}
+
+/// `blood` is for text and lines, and `stamp` for areas with text on them.
+pub struct Look {
+    pub bg: ui.Color
+    pub panel: ui.Color
+    pub sunk: ui.Color
+    pub line: ui.Color
+    pub ink: ui.Color
+    pub soft: ui.Color
+    pub blood: ui.Color
+    pub stamp: ui.Color
+    pub on_stamp: ui.Color
+    pub wash: ui.Color
+    pub good: ui.Color
+    pub select: ui.Color
+    pub kind: ui.Color
+    pub text: ui.Color
+    pub quiet: ui.Color
+    /// Behind code between other words.
+    pub mark: ui.Color
+}
+
+priv fn rgb(hex: u32) -> ui.Color { ui.Color.from_rgb(hex, 1.0) }
+
+pub fn Look.of(light: bool) -> Look {
+    if light {
+        Look {
+            bg: rgb(0xf4f3f1), panel: rgb(0xfcfbfa), sunk: rgb(0xeae8e5), line: rgb(0xd5d2ce), ink: rgb(0x0a0a0a), soft: rgb(0x5c5a58)
+            blood: rgb(0xbd1530), stamp: rgb(0xdc1f3a), on_stamp: rgb(0xffffff), wash: rgb(0xf7d9de), good: rgb(0x326428)
+            select: rgb(0xf3c3cb), kind: rgb(0x6b5648), text: rgb(0x7a5a00), quiet: rgb(0x666462), mark: rgb(0xe2dfdb)
+        }
+    } else {
+        Look {
+            bg: rgb(0x0a0a0a), panel: rgb(0x131211), sunk: rgb(0x1a1918), line: rgb(0x2c2b2a), ink: rgb(0xf2f2f2), soft: rgb(0xa2a2a2)
+            blood: rgb(0xff4258), stamp: rgb(0xe8324c), on_stamp: rgb(0x0a0a0a), wash: rgb(0x35121b), good: rgb(0x93c47f)
+            select: rgb(0x5a1a28), kind: rgb(0xb5aca4), text: rgb(0xe0cd9a), quiet: rgb(0x8f8f8f), mark: rgb(0x262423)
+        }
+    }
+}
+
+priv fn styled(size: f32, face: u8, color: ui.Color) -> ui.Style { ui.Style { font: ui.Font.sized(size, face), color: .Some(color) } }
+
+/// Text that wraps in the width it gets.
+priv fn words(mut v: ui.View<Msg>, key: str, text: str, size: f32, face: u8, color: ui.Color) {
+    v.text(key, text, v.style(styled(size, face, color)))
+}
+
+/// A heading in capitals, `w` points wide at most.
+priv fn headline(mut v: ui.View<Msg>, look: Look, key: str, text: str, size: f32, w: f32) {
+    let one = v.measure_text("0000000000", ui.Font.sized(size, FACE_HEAD)) / 10.0
+    narrow_words(mut v, key, std.text.upper(text), fitting(w, one), size, std.f32.round(size * 1.25), FACE_HEAD, look.ink)
+    v.describe_heading()
+}
+
+/// Text over as many lines of `cols` characters as it needs. The window's own wrapping draws only the
+/// first line with our fonts.
+priv fn narrow_words(mut v: ui.View<Msg>, key: str, text: str, cols: u64, size: f32, high: f32, face: u8, color: ui.Color) {
+    let lines = wrap([Seg { text: text.clone() }], cols)
+    let style = v.style(styled(size, face, color))
+    v.col(key, ui.Box { w: .Hug }) { mut v => for i in 0..lines.len() { v.text_box("l$i", plain(lines[i]), .Hug, .Fixed(high), style) } }
+}
+
+/// How wide one character of the text font is.
+priv fn advance(mut v: ui.View<Msg>, size: f32) -> f32 { v.measure_text("0000000000", ui.Font.sized(size, FACE_TEXT)) / 10.0 }
+
+priv fn fitting(w: f32, one: f32) -> u64 { if one <= 0.0 { 80 } else { (w / one + 0.01).to_u64() } }
+
+@derive(Copy, Eq)
+pub enum ButtonKind { Main, Plain, Quiet, Off }
+
+priv fn push_button(mut v: ui.View<Msg>, look: Look, key: str, label: str, kind: ButtonKind, move msg: Msg) {
+    let main = kind is .Main
+    let text = if main { std.text.upper(label) } else { label.clone() }
+    let style = v.style(ui.Style {
+        pad: ui.Insets.xy(14.0, 8.0)
+        font: ui.Font.sized(13.5, if main { FACE_BOLD } else { FACE_MEDIUM })
+        color: .Some(if main { look.on_stamp } else if kind is .Plain { look.ink } else { look.soft })
+        bg: .Some(if main { look.stamp } else { ui.Color.clear() })
+        hover_bg: .Some(if main { ui.Color.over_srgb(look.stamp, look.ink, 0.12) } else if kind is .Off { ui.Color.clear() } else { look.sunk })
+        pressed_bg: .Some(if main { ui.Color.over_srgb(look.stamp, look.bg, 0.15) } else if kind is .Off { ui.Color.clear() } else { look.wash })
+        border_w: if kind is .Plain | .Off { 1.0 } else { 0.0 }
+        border: .Some(look.line)
+        hover_border: .Some(if kind is .Off { look.line } else { look.soft })
+        opacity: if kind is .Off { 0.55 } else { 1.0 }
+    })
+    if kind is .Off { v.text(key, text, style) } else { v.button_styled(key, text, style, move msg) }
+}
+
+/// A tab with a red line under it when it is chosen.
+priv fn tab(mut v: ui.View<Msg>, look: Look, key: str, label: str, on: bool, move msg: Msg) {
+    v.col(key, ui.Box { w: .Hug }) { mut v =>
+        v.on_click(move msg)
+        let style = ui.Style { pad: ui.Insets.xy(0.0, 9.0), hover_color: .Some(look.ink), inherit_hover: true, ..styled(14.0, FACE_TEXT, if on { look.ink } else { look.soft }) }
+        v.text("name", label, v.style(style))
+        v.rect("mark", ui.Box { h: .Fixed(3.0), style: v.style(ui.Style { bg: .Some(if on { look.stamp } else { ui.Color.clear() }) }) })
+    }
+}
+
+priv fn hairline(mut v: ui.View<Msg>, look: Look, key: str) { v.rect(key, ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(look.line) }) }) }
+
+priv fn upright(mut v: ui.View<Msg>, look: Look, key: str) { v.rect(key, ui.Box { w: .Fixed(1.0), h: .Fill, style: v.style(ui.Style { bg: .Some(look.line) }) }) }
+
+/// How far the side of the drop is from its middle at height `y`, in a box of 24 by 24.
+priv fn drop_side(y: f32) -> f32 {
+    // Below 15.5 it is a half circle, and above that a curve.
+    if y >= 15.5 { return std.f32.sqrt(std.num.max(7.5 * 7.5 - (y - 15.5) * (y - 15.5), 0.0)) }
+    let low: f32 = 0.0
+    let high: f32 = 1.0
+    for _ in 0..12u64 {
+        let t = (low + high) / 2.0
+        let u = 1.0 - t
+        if 1.5 * u * u * u + 23.1 * u * u * t + 34.2 * u * t * t + 15.5 * t * t * t < y { low = t } else { high = t }
+    }
+    let u = 1.0 - low
+    12.6 * u * u * low + 22.5 * u * low * low + 7.5 * low * low * low
+}
+
+/// A drop that fills as a lesson is learned. `fill` goes from 0 to 1.
+priv fn drop(mut v: ui.View<Msg>, look: Look, key: str, size: f32, fill: f32, tick: bool, name: str) {
+    let edge = if fill > 0.0 { look.blood } else { look.soft }
+    let stamp = look.stamp
+    let mark = look.on_stamp
+    v.canvas_static(key, ui.Size { w: size, h: size }) { mut c =>
+        let k = size / 24.0
+        let steps: u64 = 44
+        let top = 23.0 - 21.5 * fill
+        for i in 0..steps {
+            let y = 1.5 + 21.5 * (i.to_f32() + 0.5) / steps.to_f32()
+            if y < top { continue }
+            let x = drop_side(y)
+            c.line(ui.canvas.Pt.new((12.0 - x) * k, y * k), ui.canvas.Pt.new((12.0 + x) * k, y * k), ui.canvas.StrokeStyle { ink: stamp, width: 21.5 / steps.to_f32() * k * 1.5 })
+        }
+        let st = ui.canvas.StrokeStyle { ink: edge, width: 1.6 * k, caps: ui.CAP_ROUND }
+        for side in [-1.0f32, 1.0f32] {
+            c.cubic_bezier(ui.canvas.Pt.new(12.0 * k, 1.5 * k), ui.canvas.Pt.new((12.0 + 4.2 * side) * k, 7.7 * k), ui.canvas.Pt.new((12.0 + 7.5 * side) * k, 11.4 * k), ui.canvas.Pt.new((12.0 + 7.5 * side) * k, 15.5 * k), st)
+        }
+        c.arc(ui.canvas.Pt.new(12.0 * k, 15.5 * k), 7.5 * k, 0.0, 3.1415927, st)
+        if tick {
+            let t = ui.canvas.StrokeStyle { ink: mark, width: 2.4 * k, caps: ui.CAP_ROUND }
+            c.line(ui.canvas.Pt.new(8.5 * k, 15.5 * k), ui.canvas.Pt.new(11.0 * k, 18.0 * k), t)
+            c.line(ui.canvas.Pt.new(11.0 * k, 18.0 * k), ui.canvas.Pt.new(15.5 * k, 13.0 * k), t)
+        }
+    }
+    v.describe(0, name)
+}

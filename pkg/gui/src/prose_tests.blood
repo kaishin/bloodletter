@@ -1,0 +1,40 @@
+namespace bloodletter.gui
+
+priv fn said(lines: Vec<Vec<Seg>>) -> Vec<str> { [plain(l) for l in lines] }
+
+test "inline code, bold and lists keep their looks" {
+    let blocks = parse("Use `let`, **always**.\n\n- one\n- two\n\n1. first\n\n```blood\nfn a() {}\n```\n")
+    assert blocks[0].segs == [Seg { text: "Use " }, Seg { text: "let", tone: .Code }, Seg { text: ", " }, Seg { text: "always", tone: .Strong }, Seg { text: "." }]
+    assert blocks[1].marker == "•" && blocks[1].depth == 1 && plain(blocks[1].segs) == "one"
+    assert blocks[3].marker == "1." && blocks[3].depth == 1
+    assert blocks[4].kind == Kind.Code && blocks[4].text == "fn a() {}"
+}
+
+test "tables have a head and rows of the same length" {
+    let blocks = parse("| A | B |\n|---|---|\n| `x\\|y` | two |\n| only |\n")
+    assert blocks[0].kind == Kind.Table
+    assert blocks[0].cells.len() == 3
+    assert plain(blocks[0].cells[1][0]) == "x|y"
+    assert blocks[0].cells[2].len() == 2
+}
+
+test "lines break at spaces, and punctuation stays with the code before it" {
+    let segs: Vec<Seg> = [Seg { text: "Call " }, Seg { text: "to_u64()", tone: .Code }, Seg { text: ", then stop" }]
+    assert said(wrap(segs, 14)) == ["Call to_u64(),", "then stop"]
+    assert said(wrap(segs, 13)) == ["Call", "to_u64(),", "then stop"]
+}
+
+test "a word that is longer than a line breaks" {
+    assert said(wrap([Seg { text: "ab cdefghij k" }], 5)) == ["ab", "cdefg", "hij k"]
+}
+
+test "table columns share the width, and narrow ones get what they need" {
+    let cells: Vec<Vec<Vec<Seg>>> = [[[Seg { text: "ab" }], [Seg { text: "x".repeat(100) }]]]
+    assert table_widths(cells, 40) == [2, 36]
+}
+
+test "every lesson and prompt can be read, and fits its width" {
+    for c in bloodletter.lessons.concepts() {
+        for b in parse(c.idea) { for line in wrap(b.segs, 40) { assert columns(plain(line)) <= 40 } }
+    }
+}

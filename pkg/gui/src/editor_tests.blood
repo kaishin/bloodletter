@@ -1,0 +1,93 @@
+namespace bloodletter.gui
+
+priv fn typed(e: Editor, keys: str) -> Editor {
+    let out = e.clone()
+    for c in keys.chars() {
+        let one = ""
+        one.push_scalar(c)
+        out.apply(if one == "\n" { .NewLine } else { .Insert { text: one } }, 80)
+    }
+    out
+}
+
+test "typing, new lines and closing brackets indent like the lessons do" {
+    let e = typed(Editor.new(""), "fn a() {\nb\n}")
+    assert e.text == "fn a() {\n    b\n}"
+}
+
+test "Enter between two brackets opens a block" {
+    let e = Editor.new("fn a() {}")
+    e.apply(.Put { at: 8, extend: false }, 80)
+    e.apply(.NewLine, 80)
+    assert e.text == "fn a() {\n    \n}"
+    assert e.caret == 13
+}
+
+test "one undo takes back a typed word, and redo brings it back" {
+    let e = typed(Editor.new("x "), "")
+    e.apply(.Go { to: .Bottom, extend: false }, 80)
+    let e = typed(e, "word")
+    assert e.text == "x word"
+    e.apply(.Undo, 80)
+    assert e.text == "x "
+    e.apply(.Redo, 80)
+    assert e.text == "x word"
+    e.apply(.Undo, 80)
+    e.apply(.Undo, 80)
+    assert e.text == "x "
+}
+
+test "moving and deleting never cut a character in two" {
+    let e = Editor.new("aé→b")
+    e.apply(.Go { to: .Bottom, extend: false }, 80)
+    for _ in 0..2u64 { e.apply(.Go { to: .Left, extend: false }, 80) }
+    e.apply(.Back, 80)
+    assert e.text == "a→b"
+    e.apply(.Delete, 80)
+    assert e.text == "ab"
+}
+
+test "a long line takes several rows, and up and down keep the column" {
+    let text = "abcdefgh\nxy\n12345"
+    let rows = rows_of(text, 5)
+    assert rows.len() == 4
+    assert text[rows[1].start..rows[1].end] == "fgh" && !rows[1].first && rows[1].line == 0
+    let e = Editor.new(text)
+    e.apply(.Put { at: 3, extend: false }, 80)
+    e.apply(.Go { to: .Down, extend: false }, 80)
+    assert e.caret == 11
+    e.apply(.Go { to: .Down, extend: false }, 80)
+    assert e.caret == 15
+}
+
+test "indent, outdent and comment work on every selected line" {
+    let e = Editor.new("a\n  b\n\nc")
+    e.apply(.SelectAll, 80)
+    e.apply(.Indent, 80)
+    assert e.text == "    a\n      b\n\n    c"
+    e.apply(.Outdent, 80)
+    assert e.text == "a\n  b\n\nc"
+    e.apply(.Comment, 80)
+    assert e.text == "// a\n  // b\n\n// c"
+    e.apply(.Comment, 80)
+    assert e.text == "a\n  b\n\nc"
+}
+
+test "Backspace removes a whole indent, but single spaces after text" {
+    let e = Editor.new("      x  ")
+    e.apply(.Put { at: 6, extend: false }, 80)
+    e.apply(.Back, 80)
+    assert e.text == "    x  "
+    e.apply(.Go { to: .Bottom, extend: false }, 80)
+    e.apply(.Back, 80)
+    assert e.text == "    x "
+}
+
+test "read-only text can be selected but not changed" {
+    let e = Editor.new("let x_1 = 2", true)
+    e.apply(.SelectWord { at: 5 }, 80)
+    assert e.selected() == "x_1"
+    e.apply(.Insert { text: "no" }, 80)
+    e.apply(.Back, 80)
+    assert e.text == "let x_1 = 2"
+}

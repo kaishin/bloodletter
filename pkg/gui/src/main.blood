@@ -1,0 +1,224 @@
+namespace bloodletter.gui
+
+// The program around the window: files, the compiler and the clipboard.
+
+/// What `std.os.target_os` says on macOS.
+const MACOS: u8 = 1
+
+/// An answer for the compiler, which runs beside the window so that the window never waits for it.
+struct Job { exercise: bloodletter.core.Exercise, code: str }
+
+enum News {
+    /// The compiler has prepared its library.
+    Ready
+    Judged { state: str, report: str }
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, std.tasks.PoolTasks, ui.WindowHost } {
+        provide { bloodletter.app.Compiler.Live(bloodletter.app.Toolchain.find()) } {
+            // AI apps start this same program as `bloodletter mcp`.
+            let args = std.os.args()
+            if args.len() > 0 && (args[0] == "mcp" || args[0] == "verify" || args[0] == "--version") { return bloodletter.app.run() }
+            try { open()? } catch {
+                bloodletter.app.Trouble { message } => {
+                    std.sys.Stdio.eprintln("bloodletter: $message")
+                    1
+                }
+            }
+        }
+    }
+}
+
+priv fn open() -> u8 needs { bloodletter.app.Compiler, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, ui.WindowHost } fails { bloodletter.app.Trouble } {
+    let assets = if std.sys.Env.var_non_empty("BLOODLETTER_ASSETS") is .Some(dir) { dir.clone() } else { bloodletter.app.installed("lib/bloodletter/assets") }
+    let manual = read_manual("$assets/manual.json")?
+    let home = bloodletter.app.home_dir()?
+
+    // A file that can't be read is left as it is, and the window says so.
+    let trouble = ""
+    let notes = try { bloodletter.app.load_kept(home)? } catch { bloodletter.app.Trouble { message } => {
+        trouble = message.clone()
+        std.Map.new<str, str>()
+    } }
+    let course = try { course_now(home)? } catch { bloodletter.app.Trouble { message } => {
+        trouble = message.clone()
+        bloodletter.study.course(bloodletter.core.Progress.new(), [], bloodletter.app.today())
+    } }
+    let s = State.new(move course, move manual, move notes)
+    s.trouble = move trouble
+    s.mac = std.os.target_os() == MACOS
+    if std.sys.Env.var_non_empty("BLOODLETTER_OPEN") is .Some(place) { s.update(.Go { to: place_named(place)? }) }
+
+    let jobs = std.sync.Channel.unbounded<Job>()
+    let news = std.sync.Channel.unbounded<News>()
+    let code: u8 = 0
+    scope {
+        let worker = fork { work(jobs, news) }
+        code = show(mut s, home, assets, jobs, news)
+        std.sync.Channel.close(jobs)
+        std.tasks.Task.join_ok(move worker)
+    }
+    std.sync.Channel.release(move jobs)
+    std.sync.Channel.release(move news)
+    code
+}
+
+/// The place that a developer wants to see first: `home`, `about`, `learn/LESSON` or `manual/PAGE/PART`.
+priv fn place_named(name: str) -> Place fails { bloodletter.app.Trouble } {
+    let parts: Vec<str> = [p.clone() for p in name.split("/")]
+    let first = if parts.len() > 1 { parts[1].clone() } else { "" }
+    match parts[0] {
+        "home" => .Home
+        "about" => .About
+        "learn" => .Learn { concept: move first }
+        "manual" => .Manual { page: move first, part: if parts.len() > 2 { parts[2].clone() } else { "" } }
+        _ => fail bloodletter.app.Trouble { message: "`BLOODLETTER_OPEN` names no place: `$name`." }
+    }
+}
+
+priv fn read_manual(path: str) -> Manual needs { std.sys.Fs } fails { bloodletter.app.Trouble } {
+    try { std.json.decode<Manual>(std.sys.Fs.read_text(path)?)? } catch {
+        std.sys.IoError { kind, path: missing } => fail bloodletter.app.trouble_from_io(kind, missing)
+        _ => fail bloodletter.app.Trouble { message: "The manual at `$path` is damaged. Install Bloodletter again." }
+    }
+}
+
+priv fn course_now(home: str) -> bloodletter.study.Course needs { std.sys.Clock, std.sys.Fs } fails { bloodletter.app.Trouble } {
+    bloodletter.study.course(bloodletter.app.load_progress(home)?, bloodletter.app.load_saved(home)?, bloodletter.app.today())
+}
+
+/// Checks answers until the window closes. First it prepares the compiler, which takes a while the first time.
+priv fn work(jobs: std.sync.Channel<Job>, news: std.sync.Channel<News>) needs { bloodletter.app.Compiler } {
+    // If this fails, the first check says what is wrong.
+    bloodletter.app.Compiler.prepare() ?? ()
+    let _ = news.send(.Ready)
+    loop {
+        // The window closes the channel when it closes.
+        let job = std.sync.Channel.recv(jobs) ?? return
+        let said = try {
+            match bloodletter.app.judge_answer(job.exercise, job.code)? {
+                .Passed => News.Judged { state: "passed", report: "" }
+                .Refused { report, .. } => News.Judged { state: "refused", report: report.clone() }
+                .Failed { report } => News.Judged { state: "failed", report: report.clone() }
+                .Sidestepped { report } => News.Judged { state: "sidestepped", report: report.clone() }
+            }
+        } catch { bloodletter.app.Trouble { message } => News.Judged { state: "broken", report: message.clone() } }
+        let _ = news.send(move said)
+    }
+}
+
+/// Shows the window until the learner closes it.
+priv fn show(mut s: State, home: str, assets: str, jobs: std.sync.Channel<Job>, news: std.sync.Channel<News>) -> u8
+    needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio, ui.WindowHost } {
+    let r = ui.app.Runner.open<ui.app.Main, Msg>()
+    defer r.close()
+    for f in font_files() { r.font(f.0, "$assets/${f.1}") }
+    let opened = false
+    // Whether what the last message changed is on the screen, so that places can be looked up in it.
+    let drawn = false
+    loop {
+        let go = r.next(mut s, { s, mut sh =>
+            sh.window_with(ui.app.MAIN, "Bloodletter", ui.app.WindowSpec {
+                kind: .Standard { initial_size: ui.app.Size.new(1380.0, 880.0), min: .Some(ui.app.Size.new(960.0, 620.0)) }
+                theme: if s.light { ui.tokens.Theme.Light } else { ui.tokens.Theme.Dark }
+                capacity: 4096
+            })
+            if s.checking.is_some() || !s.ready { sh.every("news", std.time.millis(80), .Tick) }
+            if s.unsaved { sh.every("save", std.time.millis(1500), .Tick) }
+        }, { _, s, mut v => draw(s, mut v) }, { mut s, move msg, mut _ => s.update(move msg) })
+        if !opened {
+            if !r.is_open(ui.app.MAIN) {
+                std.sys.Stdio.eprintln("bloodletter: There is no screen to open a window on.")
+                return 2
+            }
+            opened = true
+            // With its features the font would draw `->` as an arrow.
+            r.with_window(ui.app.MAIN) { mut w => let _ = w.font_features(FACE_CODE, "-liga,-calt,-dlig") }
+            r.invalidate(ui.app.MAIN)
+        }
+        if !go { break }
+
+        let changed = false
+        while std.sync.Channel.try_recv(news) is .Ok(item) {
+            changed = true
+            match item {
+                .Ready => s.ready = true
+                .Judged { state, report } => s.take_verdict(state, report)
+            }
+        }
+        while s.asks.len() > 0 {
+            changed = true
+            for ask in std.mem.take(mut s.asks) { answer(mut s, ask, home, jobs, mut r) }
+        }
+        if changed {
+            r.invalidate(ui.app.MAIN)
+            r.wake_now()
+            drawn = false
+            continue
+        }
+        if (s.follow || !s.jump.is_empty()) && !drawn {
+            // One turn draws the change, and the next can look at it.
+            drawn = true
+            r.wake_now()
+            continue
+        }
+        drawn = false
+        settle_window(mut s, mut r)
+    }
+    s.save_draft()
+    for ask in std.mem.take(mut s.asks) { if ask is .Keep { name, text } { bloodletter.app.keep(home, name, text) ?? () } }
+    0
+}
+
+/// Does what the window asks for. What goes wrong is shown at the top of the window.
+priv fn answer(mut s: State, ask: Ask, home: str, jobs: std.sync.Channel<Job>, mut r: ui.app.Runner<ui.app.Main, Msg>)
+    needs { std.sys.Clock, std.sys.Fs, ui.WindowHost } {
+    try {
+        match ask {
+            .Reload => s.take_course(course_now(home)?, "", "")
+            .Check { exercise, code } => {
+                let _ = std.sync.Channel.send(jobs, Job { exercise: bloodletter.app.find_exercise(home, exercise)?, code: code.clone() })
+            }
+            .Record { kind, concept, exercise } => {
+                let outcome = match kind {
+                    "explained" => bloodletter.core.Outcome.Explained
+                    "solved" => bloodletter.core.Outcome.Solved { hinted: false }
+                    _ => bloodletter.core.Outcome.GaveUp
+                }
+                let solution = if outcome is .GaveUp { bloodletter.app.find_exercise(home, exercise)?.solution.clone() } else { "" }
+                let _ = bloodletter.app.record_outcome(home, concept, exercise, outcome, bloodletter.app.today(), s.manual.version)?
+                s.take_course(course_now(home)?, exercise, solution)
+            }
+            .Keep { name, text } => bloodletter.app.keep(home, name, text)?
+            .CopyText { text } => {
+                let copied = text.clone()
+                r.with_window(ui.app.MAIN) { mut w => let _ = w.clipboard_write(copied) }
+            }
+            .Paste { cols } => {
+                let got = ""
+                r.with_window(ui.app.MAIN) { mut w => got = w.clipboard_read() ?? "" }
+                if !got.is_empty() { s.update(.Type { edit: .Insert { text: got }, cols }) }
+            }
+        }
+        // A problem that has gone away.
+        if ask is .Reload | .Record { .. } { s.trouble = "" }
+    } catch { bloodletter.app.Trouble { message } => {
+        s.trouble = message.clone()
+        if ask is .Check { .. } { s.take_verdict("broken", message) }
+    } }
+}
+
+/// See `settle`.
+priv fn settle_window(mut s: State, mut r: ui.app.Runner<ui.app.Main, Msg>) needs { ui.WindowHost } {
+    let .Some(slot) = r.find_slot(ui.app.MAIN) else { return }
+    let moved = false
+    if r.take_slot(slot) is .Some(window) {
+        moved = settle(mut s, mut window.session.scene)
+        r.restore_slot(slot, move window)
+    }
+    if moved {
+        r.invalidate(ui.app.MAIN)
+        r.wake_now()
+    }
+}

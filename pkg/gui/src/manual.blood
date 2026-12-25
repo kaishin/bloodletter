@@ -1,0 +1,187 @@
+namespace bloodletter.gui
+
+// `tools/manual.mjs` makes the file that this reads: our pages about the standard library with the
+// signatures of the pinned Blood version, and Blood's own guides.
+
+@derive(std.Json)
+pub struct Manual {
+    pub version: str
+    pub topics: Vec<Topic>
+    pub library: Vec<LibraryPage>
+}
+
+@derive(std.Json)
+pub struct Topic { pub id: str, pub about: str, pub text: str }
+
+@derive(std.Json)
+pub struct LibraryPage {
+    pub id: str
+    pub name: str
+    /// Ids of the lessons that use it.
+    pub lessons: Vec<str>
+    pub about: str
+    /// Code that every example of the page starts with.
+    pub given: str
+    pub provide: str
+    pub native: bool
+    pub entries: Vec<Entry>
+}
+
+/// A function of the standard library.
+@derive(std.Json)
+pub struct Entry {
+    pub call: str
+    pub symbol: str
+    pub about: str
+    pub example: str
+    pub usage: str
+    pub fails: Vec<str>
+    pub needs: Vec<str>
+}
+
+/// The pages of the manual under one name.
+pub struct Group {
+    pub name: str
+    pub about: str
+    pub pages: Vec<Page>
+}
+
+pub struct Page {
+    pub id: str
+    pub name: str
+    pub about: str
+    /// Whether the names of its parts are code.
+    pub code: bool
+    pub parts: Vec<Part>
+    /// All its text, for the search.
+    pub text: str
+}
+
+pub struct Part { pub id: str, pub name: str, pub words: str }
+
+/// All pages. Those about the language are made of the lessons, except the lessons about the library.
+pub fn groups_of(course: bloodletter.study.Course, m: Manual) -> Vec<Group> {
+    let language: Vec<Page> = []
+    for s in course.subjects {
+        if s.id == "toolbox" { continue }
+        language.push(Page {
+            id: "lessons-${s.id}", name: s.name.clone(), about: s.about.clone(), code: false
+            parts: [Part { id: c.id.clone(), name: c.name.clone(), words: c.idea.clone() } for c in s.concepts]
+            text: std.text.join([c.idea.clone() for c in s.concepts], "\n")
+        })
+    }
+    let library: Vec<Page> = []
+    for p in m.library {
+        library.push(Page {
+            id: p.id.clone(), name: p.name.clone(), about: "", code: true
+            parts: [Part { id: e.symbol.clone(), name: call_name(e.call), words: "${e.symbol} ${e.about}" } for e in p.entries]
+            text: "${p.about}\n${std.text.join(["${e.usage}\n${e.about}" for e in p.entries], "\n")}"
+        })
+    }
+    let guides: Vec<Page> = []
+    for t in m.topics {
+        if guide_name(t.id) is .Some(named) {
+            guides.push(Page { id: t.id.clone(), name: named.0.clone(), about: named.1.clone(), code: false, parts: [], text: t.text.clone() })
+        }
+    }
+    [
+        Group { name: "Language", about: "What each lesson explains, to look up later.", pages: move language }
+        Group { name: "Standard library", about: "The functions you need most, each with an example.", pages: move library }
+        Group { name: "Blood's own guides", about: "Written by the makers of Blood for experienced developers and AI agents. They are short on explanation.", pages: move guides }
+    ]
+}
+
+/// The name of a function from how it is called, without its type arguments.
+priv fn call_name(call: str) -> str { call[..call.find("<") ?? call.len()].clone() }
+
+/// What the search finds: a page, and the parts of it that say it.
+pub struct Found { pub group: u64, pub page: u64, pub parts: Vec<u64> }
+
+/// The pages that mention `words`, or all pages without their parts when `words` is empty.
+pub fn search(groups: Vec<Group>, words: str) -> Vec<Found> {
+    let wanted = std.text.lower(words.trim())
+    let out: Vec<Found> = []
+    for g in 0..groups.len() {
+        for p in 0..groups[g].pages.len() {
+            let page = groups[g].pages[p]
+            if wanted.is_empty() {
+                out.push(Found { group: g, page: p, parts: [] })
+                continue
+            }
+            let parts: Vec<u64> = [i for i in 0..page.parts.len() if says(page.parts[i].name, wanted)]
+            if parts.is_empty() { parts = [i for i in 0..page.parts.len() if says(page.parts[i].words, wanted)] }
+            if parts.len() > 0 || says(page.name, wanted) || says(page.text, wanted) { out.push(Found { group: g, page: p, parts: move parts }) }
+        }
+    }
+    out
+}
+
+priv fn says(text: str, wanted: str) -> bool { std.text.lower(text).contains(wanted) }
+
+/// Where a lesson's reader can read on: the page and its name.
+pub fn further(concept: str, topic: str, m: Manual) -> Option<(str, str)> {
+    for p in m.library { if p.lessons.contains(concept) { return .Some((p.id.clone(), "Standard library: ${p.name}")) } }
+    let (name, _) = guide_name(topic)?
+    .Some((topic.clone(), "Blood's guide: $name"))
+}
+
+/// What a page shows. Empty when there is no page `id`.
+pub fn page_blocks(id: str, course: bloodletter.study.Course, m: Manual) -> Vec<Block> {
+    let out: Vec<Block> = []
+    for s in course.subjects {
+        if id != "lessons-${s.id}" { continue }
+        out.push(Block.heading(1, s.name))
+        out.push(Block.para([Seg { text: s.about.clone() }]))
+        for c in s.concepts {
+            out.push(Block { kind: .Rule })
+            out.push(Block { id: c.id.clone(), ..Block.heading(2, c.name) })
+            out.append_move(parse(c.idea))
+            out.push(Block.code(c.example))
+            out.push(Block.para([Seg { text: "Open the lesson", tone: .Link, to: .Some(.Learn { concept: c.id.clone() }) }]))
+        }
+        return out
+    }
+    for p in m.library {
+        if p.id != id { continue }
+        out.push(Block.heading(1, p.name))
+        out.append_move(parse(p.about))
+        let links: Vec<Seg> = [Seg { text: if p.lessons.len() > 1 { "Lessons: " } else { "Lesson: " }, tone: .Soft }]
+        for lesson in p.lessons {
+            for s in course.subjects { for c in s.concepts { if c.id == lesson {
+                if links.len() > 1 { links.push(Seg { text: ", ", tone: .Soft }) }
+                links.push(Seg { text: c.name.clone(), tone: .Link, to: .Some(.Learn { concept: c.id.clone() }) })
+            } } }
+        }
+        out.push(Block.para(move links))
+        if !p.given.is_empty() {
+            out.push(Block.para([Seg { text: "The examples on this page start with:" }]))
+            out.push(Block.code(p.given))
+        }
+        for e in p.entries {
+            out.push(Block { kind: .Rule })
+            out.push(Block { kind: .Call, text: e.usage.clone(), id: e.symbol.clone() })
+            out.append_move(parse(e.about))
+            let also: Vec<Seg> = []
+            if e.fails.len() > 0 {
+                also.push(Seg { text: "Fails with ", tone: .Soft })
+                also.push(Seg { text: std.text.join(e.fails, " or "), tone: .Code })
+                also.push(Seg { text: ". ", tone: .Soft })
+            }
+            if e.needs.len() > 0 {
+                also.push(Seg { text: "Needs ", tone: .Soft })
+                also.push(Seg { text: std.text.join(e.needs, ", "), tone: .Code })
+                also.push(Seg { text: ".", tone: .Soft })
+            }
+            if also.len() > 0 { out.push(Block.para(move also)) }
+            if !e.example.is_empty() { out.push(Block.code(e.example)) }
+        }
+        return out
+    }
+    for t in m.topics {
+        if t.id != id || guide_name(id).is_none() { continue }
+        out.push(Block { quoted: true, ..Block.para([Seg { text: "This is Blood's own guide, unchanged. It is written for experienced developers and AI agents." }]) })
+        out.append_move(parse(t.text))
+        return out
+    }
+    out
+}

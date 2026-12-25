@@ -24,6 +24,14 @@ tools/web-assets.sh             # the Svelte compiler, our WebAssembly module an
 tools/package.sh                # the desktop app, in out/app and as a package
 ```
 
+The native app is `pkg/gui`, drawn by Blood's `ui` package. It needs no Node to run, and Node only for the manual when it is packaged:
+
+```bash
+tools/package-gui.sh            # out/native/Bloodletter.app, for macOS
+```
+
+`BLOODLETTER_ASSETS` names a folder with its fonts and `manual.json`, for a build that isn't packaged. `BLOODLETTER_OPEN` names the place to start at: `home`, `about`, `learn/LESSON` or `manual/PAGE/PART`. `--headless-render FILE.png` draws one picture without opening a window. `pkg/gui/src/words.blood` and the files `errors.js` and `guides.js` in `web/src/lib` say the same, so change both.
+
 The website's compiler is the npm package [`blood-web`](https://github.com/vibesdotdev/blood-web). Change the compiler there, not here. Its Blood version has to be the one this repo is pinned to, and `npm test` checks that.
 
 `npm run test:browsers` in `web` makes a first visit to the built website in Chromium, Firefox and WebKit. `BROWSERS=chromium` tries only that one.

@@ -2,7 +2,7 @@
 
 Learn to write [Blood](https://github.com/anomalyco/blood) with an AI tutor that the compiler keeps honest.
 
-Bloodletter is a website and a desktop app. Both have the same lessons, exercises, manual and tutor.
+Bloodletter is a website and a desktop app. Both have the same lessons, exercises, manual and tutor. There is also a native Mac app, written in Blood with its own `ui` package. It has everything except the tutor and never uses the network.
 
 **[Open the website](https://bloodletter.vibes.dev/)** or **[download the app for Linux](https://github.com/aewing/bloodletter/releases/latest)**
 

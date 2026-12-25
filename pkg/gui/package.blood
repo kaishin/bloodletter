@@ -1,0 +1,18 @@
+/// The desktop app, drawn by Blood's own `ui` package: no web view, no server, no network.
+Package {
+    name: "bloodletter.gui"
+    src: "src"
+    entry: "bloodletter.gui.main"
+    caps: [.Clock, .Env, .Fs, .Process, .Scheduler, .Stdio]
+    deps: [
+        Dep { name: "bloodletter.app", caps: [.Clock, .Env, .Fs, .Process, .Stdio] }
+        Dep { name: "bloodletter.core" }
+        Dep { name: "bloodletter.lessons" }
+        Dep { name: "bloodletter.study" }
+        Dep { name: "md", source: .Blood }
+        Dep { name: "syntax", source: .Blood }
+        Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
+        Dep { name: "ui.app", source: .Blood, allow_ffi: true }
+        Dep { name: "ui.tokens", source: .Blood }
+    ]
+}

@@ -1,0 +1,267 @@
+namespace bloodletter.gui
+
+/// The room for the window's own buttons on macOS, as high as a title bar there. Other systems have a
+/// title bar outside of what the window draws.
+priv const BUTTONS_H: f32 = 28.0
+
+/// The whole window.
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    let look = Look.of(s.light)
+    let w = v.width()
+    v.col("root", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(look.bg) }) }) { mut v =>
+        if s.mac { v.spacer("buttons", .Fill, .Fixed(BUTTONS_H)) }
+        draw_header(mut v, look, s)
+        hairline(mut v, look, "under-header")
+        if !s.trouble.is_empty() {
+            v.col("trouble", ui.Box { style: v.style(ui.Style { bg: .Some(look.wash), pad: ui.Insets.xy(18.0, 9.0) }) }) { mut v => draw_segs(mut v, look, "what", [Seg { text: s.trouble.clone() }], w - 36.0, 13.5, false) }
+        }
+        match s.place {
+            .Home => draw_home(mut v, look, s, w)
+            .Learn { .. } => draw_learn(mut v, look, s, w)
+            .Manual { page, part } => draw_manual(mut v, look, s, page, part, w)
+            .About => draw_about(mut v, look, s, w)
+        }
+    }
+    v.key(.Enter, ui.Mods { cmd: true }, .Check)
+    v.key(.Char { ch: '1' }, ui.Mods { cmd: true }, .Go { to: .Learn { concept: "" } })
+    v.key(.Char { ch: '2' }, ui.Mods { cmd: true }, .Go { to: .Manual { page: "", part: "" } })
+    v.key(.Char { ch: '3' }, ui.Mods { cmd: true }, .Go { to: .About })
+}
+
+/// Scrolls so that the caret, or the part of a page that a link leads to, is in view, and measures the
+/// editor. `scene` shows `s` already. Returns whether it has to be drawn again.
+pub fn settle(mut s: State, mut scene: ui.Scene<Msg>) -> bool {
+    let moved = false
+    if s.place is .Learn { .. } {
+        let area = editor_scroll(s)
+        if scene.rect_of(area) is .Some(seen) {
+            if std.f32.abs(seen.h - s.editor_h) > 0.5 {
+                s.editor_h = seen.h
+                moved = true
+            }
+            if s.follow {
+                let now = scene.scroll_of(area)
+                let y = caret_y(s)
+                let high = 2.0 * EDITOR_PAD + CODE_LINE * rows_of(s.shown().text, s.cols).len().to_f32()
+                let to = if y < now + 30.0 { y - 30.0 } else if y + 52.0 > now + seen.h { y + 52.0 - seen.h } else { now }
+                if scroll_to(mut scene, area, to, high - seen.h) { moved = true }
+            }
+        }
+    }
+    if s.place is .Manual { page, .. } && !s.jump.is_empty() {
+        let area = manual_scroll(page)
+        if scene.rect_of(area) is .Some(seen) && scene.rect_of(area.child("page")) is .Some(all) && scene.rect_of(manual_part(page, s.jump)) is .Some(part) {
+            if scroll_to(mut scene, area, part.y - all.y - 10.0, all.h - seen.h) { moved = true }
+        }
+    }
+    s.follow = false
+    s.jump = ""
+    moved
+}
+
+/// `Cmds.animate` accepts `.Scroll` but doesn't scroll, so this does what the wheel does.
+priv fn scroll_to(mut scene: ui.Scene<Msg>, area: ui.Id, y: f32, most: f32) -> bool {
+    let limit = std.num.max(most, 0.0)
+    let by = std.num.clamp(y, 0.0, limit) - scene.scroll_of(area)
+    if std.f32.abs(by) < 0.5 { return false }
+    scene.eph.scroll_by(area, by, limit, scene.now_ns)
+}
+
+priv fn draw_header(mut v: ui.View<Msg>, look: Look, s: State) {
+    v.row("header", ui.Box { h: .Fixed(50.0), gap: 26.0, align: .Center, pad: ui.Insets.xy(18.0, 0.0) }) { mut v =>
+        v.row("mark", ui.Box { w: .Hug, gap: 7.0, align: .Center }) { mut v =>
+            v.on_click(.Go { to: .Home })
+            drop(mut v, look, "drop", 18.0, 1.0, false, "")
+            words(mut v, "name", "BLOODLETTER", 21.0, FACE_TITLE, look.stamp)
+        }
+        v.row("places", ui.Box { w: .Hug, gap: 20.0, pad: ui.Insets { left: 0.0, top: 4.0, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+            tab(mut v, look, "learn", "LEARN", s.place is .Learn { .. }, .Go { to: .Learn { concept: "" } })
+            tab(mut v, look, "manual", "MANUAL", s.place is .Manual { .. }, .Go { to: .Manual { page: "", part: "" } })
+            tab(mut v, look, "about", "ABOUT", s.place is .About, .Go { to: .About })
+        }
+        v.space()
+        words(mut v, "version", "Blood ${s.manual.version}", 13.0, FACE_TEXT, look.soft)
+        push_button(mut v, look, "theme", if s.light { "Dark" } else { "Light" }, .Quiet, .Theme)
+    }
+}
+
+/// A page that scrolls, `most` points wide at most and in the middle of the window.
+priv fn centred(mut v: ui.View<Msg>, key: str, w: f32, most: f32, body: |mut ui.View<Msg>, f32| -> ()) {
+    let inner = std.num.min(w - 56.0, most)
+    let side = std.f32.floor((w - inner) / 2.0)
+    v.scroll(key, ui.Box { h: .Fill }) { mut v =>
+        v.col("page", ui.Box { pad: ui.Insets { left: side, top: 48.0, right: side, bottom: 80.0, specified: true } }) { mut v => body(mut v, inner) }
+    }
+}
+
+priv fn draw_home(mut v: ui.View<Msg>, look: Look, s: State, w: f32) {
+    let lessons: u64 = 0
+    let exercises: u64 = 0
+    for subject in s.course.subjects {
+        lessons += subject.concepts.len()
+        for c in subject.concepts { exercises += c.exercises.len() }
+    }
+    centred(mut v, "home", w, 1040.0) { mut v, inner =>
+        let left = std.f32.floor((inner - 48.0) * 0.58)
+        v.row("top", ui.Box { gap: 48.0, align: .Center }) { mut v =>
+            v.col("text", ui.Box { w: .Fixed(left), gap: 20.0 }) { mut v =>
+                headline(mut v, look, "title", "Learn the Blood programming language", 42.0, left)
+                v.col("about", ui.Box {}) { mut v =>
+                    draw_blocks(mut v, look, parse("Blood is a new systems programming language. Its programs compile to native code or WebAssembly.\n\nBloodletter is a free course with short lessons and exercises. Blood's own compiler checks your code on this computer. You need no account and no connection."), left, 15.5)
+                }
+                v.row("go", ui.Box { gap: 12.0 }) { mut v =>
+                    let label = if is_fresh(s.course) { "Start the first lesson" } else if find(s.course, s.course.next) is .Some(at) { "Continue: ${s.course.subjects[at.0].concepts[at.1].name}" } else { "Go to the lessons" }
+                    push_button(mut v, look, "start", label, .Main, .Go { to: .Learn { concept: s.course.next.clone() } })
+                    push_button(mut v, look, "about", "About Blood", .Plain, .Go { to: .About })
+                }
+            }
+            let right = inner - 48.0 - left
+            v.col("figure", ui.Box { w: .Fixed(right), gap: 8.0 }) { mut v =>
+                draw_example(mut v, look, "example", s.course.subjects[0].concepts[0].example.trim(), right)
+                words(mut v, "caption", "A function in Blood, with a test for it", 13.0, FACE_TEXT, look.soft)
+            }
+        }
+        home_title(mut v, look, "how-title", "How the course works")
+        let one = std.f32.floor((inner - 72.0) / 4.0)
+        v.row("how", ui.Box { gap: 24.0 }) { mut v =>
+            let parts = [
+                ("Read", "There are $lessons short lessons. Each explains one thing and has an example.")
+                ("Solve", "There are $exercises exercises. The compiler checks your code and runs tests on it.")
+                ("Review", "A lesson you have solved comes back the next day, and then after longer and longer breaks.")
+                ("Look up", "The manual has the lessons, the standard library and Blood's own guides.")
+            ]
+            for i in 0..4u64 {
+                v.col_ix(i, ui.Box { w: .Fixed(one), gap: 6.0 }) { mut v =>
+                    v.rect("bar", ui.Box { h: .Fixed(3.0), style: v.style(ui.Style { bg: .Some(look.stamp) }) })
+                    v.spacer("gap", .Fill, .Fixed(4.0))
+                    headline(mut v, look, "name", parts[i].0, 17.0, one)
+                    draw_segs(mut v, look, "text", [Seg { text: parts[i].1.clone() }], one, 14.0, true)
+                }
+            }
+        }
+        home_title(mut v, look, "what-title", "What you learn")
+        for subject in s.course.subjects {
+            hairline(mut v, look, "line-${subject.id}")
+            v.row(subject.id, ui.Box { gap: 20.0, pad: ui.Insets.xy(0.0, 9.0) }) { mut v =>
+                v.on_click(.Go { to: .Learn { concept: subject.concepts[0].id.clone() } })
+                v.text_box("name", subject.name, .Fixed(230.0), .Hug, v.style(ui.Style { hover_color: .Some(look.ink), inherit_hover: true, ..styled(14.0, FACE_TEXT, look.blood) }))
+                v.text_box("about", subject.about, .Fill, .Hug, v.style(styled(14.0, FACE_TEXT, look.soft)))
+            }
+        }
+        v.spacer("before-early", .Fill, .Fixed(30.0))
+        draw_segs(mut v, look, "early", [Seg { text: "Blood is at an early stage. Its makers advise against using it in production, and later versions will change things." }], inner, 14.0, true)
+    }
+}
+
+priv fn home_title(mut v: ui.View<Msg>, look: Look, key: str, name: str) {
+    v.col(key, ui.Box { pad: ui.Insets { left: 0.0, top: 52.0, right: 0.0, bottom: 14.0, specified: true } }) { mut v => headline(mut v, look, "name", name, 21.0, 600.0) }
+}
+
+priv fn draw_about(mut v: ui.View<Msg>, look: Look, s: State, w: f32) {
+    let text = r#"# About Blood and this course
+
+Blood is a systems programming language: programs in it compile to native code or WebAssembly. Like Rust, it checks at compile time who owns each value, so it needs no garbage collector. Unlike Rust, it has no lifetime parameters. A function also lists the services it uses, such as files or the clock, so that tests can replace them.
+
+Blood is very new. Its makers call it early pre-alpha, say that its ownership checks have known gaps, and advise against using it in production. This course teaches version VERSION, and later versions will change things.
+
+## How the course works
+
+Each lesson explains one thing and has exercises. Blood's own compiler checks your code and runs the tests. Solving an exercise alone counts for more than solving it with help, and lessons come back for review after 1, 3, 9, 27 and 81 days.
+
+## What happens on your device
+
+The app includes the compiler. Your code is checked on this computer, and your progress stays here. The app never connects to a network. There is no account and no tracking.
+
+This window is written in Blood too, with Blood's own `ui` package.
+
+## Keys
+
+- `Cmd Enter` checks your code.
+- `Cmd /` turns the selected lines into comments, and back.
+- `Tab` and `Shift Tab` indent lines.
+- `Cmd 1`, `Cmd 2` and `Cmd 3` open the lessons, the manual and this page.
+
+## Source code
+
+Bloodletter is open source under the MIT license: `github.com/aewing/bloodletter`. It isn't made by the makers of Blood."#
+    centred(mut v, "about", w, 680.0) { mut v, inner =>
+        draw_blocks(mut v, look, parse(text.replace("VERSION", s.manual.version).replace("Cmd", if s.mac { "Cmd" } else { "Ctrl" })), inner, 15.0)
+        v.spacer("gap", .Fill, .Fixed(26.0))
+        push_button(mut v, look, "go", "Go to the lessons", .Main, .Go { to: .Learn { concept: "" } })
+    }
+}
+
+priv fn draw_manual(mut v: ui.View<Msg>, look: Look, s: State, page: str, part: str, w: f32) {
+    let found = search(s.groups, s.words)
+    v.row("manual", ui.Box { h: .Fill }) { mut v =>
+        v.col("side", ui.Box { w: .Fixed(LIST_W), h: .Fill }) { mut v =>
+            v.col("search", ui.Box { pad: ui.Insets.all(12.0) }) { mut v =>
+                let field = v.style(ui.Style { bg: .Some(look.panel), border_w: 1.0, border: .Some(look.line), pad: ui.Insets.xy(10.0, 6.0), caret_ink: .Some(look.blood), ..styled(14.0, FACE_TEXT, look.ink) })
+                v.field("words", "Search the manual", s.words, ui.FieldSpec { style: field }) { move t => .Search { words: move t } }
+            }
+            v.scroll("list", ui.Box { h: .Fill }) { mut v =>
+                v.col("all", ui.Box { pad: ui.Insets { left: 10.0, top: 0.0, right: 10.0, bottom: 30.0, specified: true } }) { mut v => draw_found(mut v, look, s, found, page, part) }
+            }
+        }
+        upright(mut v, look, "edge")
+        let room = w - LIST_W - 1.0
+        if s.page.len() > 0 {
+            centred(mut v, "page-$page", room, 740.0) { mut v, inner => draw_blocks(mut v, look, s.page, inner, 15.0) }
+        } else {
+            centred(mut v, "index", room, 740.0) { mut v, inner => draw_index(mut v, look, s, inner) }
+        }
+    }
+}
+
+/// The name of the area that a page of the manual scrolls in, and of a part inside it.
+pub fn manual_scroll(page: str) -> ui.Id { ui.key("root").child("manual").child("page-$page") }
+
+pub fn manual_part(page: str, part: str) -> ui.Id { manual_scroll(page).child("page").child("at-$part") }
+
+priv fn draw_found(mut v: ui.View<Msg>, look: Look, s: State, found: Vec<Found>, page: str, part: str) {
+    if found.is_empty() { draw_segs(mut v, look, "none", [Seg { text: "Nothing in the manual mentions that." }], LIST_W - 40.0, 14.0, true) }
+    for i in 0..found.len() {
+        let f = found[i]
+        if i == 0 || found[i - 1].group != f.group {
+            v.col_at("group", f.group, ui.Box { pad: ui.Insets { left: 11.0, top: if i == 0 { 6.0 } else { 20.0 }, right: 0.0, bottom: 5.0, specified: true } }) { mut v =>
+                words(mut v, "name", s.groups[f.group].name, 13.0, FACE_BOLD, look.soft)
+            }
+        }
+        let p = s.groups[f.group].pages[f.page]
+        side_link(mut v, look, p.id, p.name, false, 0.0, p.id == page && part.is_empty(), .Manual { page: p.id.clone(), part: "" })
+        for k in f.parts {
+            let q = p.parts[k]
+            side_link(mut v, look, "${p.id}/${q.id}", q.name, p.code, 14.0, p.id == page && q.id == part, .Manual { page: p.id.clone(), part: q.id.clone() })
+        }
+    }
+}
+
+priv fn side_link(mut v: ui.View<Msg>, look: Look, key: str, name: str, code: bool, indent: f32, on: bool, move to: Place) {
+    let style = v.style(ui.Style { bg: if on { .Some(look.wash) } else { .None }, hover_bg: .Some(if on { look.wash } else { look.sunk }), pad: ui.Insets { left: 11.0 + indent, top: 4.0, right: 6.0, bottom: 4.0, specified: true } })
+    v.row(key, ui.Box { style }) { mut v =>
+        v.on_click(.Go { to: move to })
+        v.text_box("name", name, .Fill, .Hug, v.style(styled(if code { 12.5 } else { 14.0 }, if code { FACE_CODE } else { FACE_TEXT }, look.ink)))
+    }
+}
+
+priv fn draw_index(mut v: ui.View<Msg>, look: Look, s: State, w: f32) {
+    headline(mut v, look, "title", "Manual", 30.0, w)
+    for g in s.groups {
+        home_title(mut v, look, "t-${g.name}", g.name)
+        draw_segs(mut v, look, "a-${g.name}", [Seg { text: g.about.clone() }], w, 14.0, true)
+        v.spacer("s-${g.name}", .Fill, .Fixed(10.0))
+        for p in g.pages {
+            v.row(p.id, ui.Box { gap: 20.0, pad: ui.Insets.xy(0.0, 5.0) }) { mut v =>
+                let name: Vec<Seg> = [Seg { text: p.name.clone(), tone: .Link, to: .Some(.Manual { page: p.id.clone(), part: "" }) }]
+                draw_segs(mut v, look, "name", name, 190.0, 14.0, false)
+                let parts: Vec<Seg> = []
+                for q in p.parts {
+                    if parts.len() > 0 { parts.push(Seg { text: ", ", tone: .Soft }) }
+                    parts.push(Seg { text: q.name.clone(), tone: .Plain, to: .Some(.Manual { page: p.id.clone(), part: q.id.clone() }) })
+                }
+                if parts.is_empty() { parts.push(Seg { text: p.about.clone() }) }
+                draw_segs(mut v, look, "parts", parts, w - 210.0, if p.code { 12.5 } else { 14.0 }, true)
+            }
+        }
+    }
+}

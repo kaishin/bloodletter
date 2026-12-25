@@ -1,0 +1,342 @@
+namespace bloodletter.gui
+
+// Everything the window shows, and what each click and key does to it. This touches no files and no
+// compiler: it notes what it wants in `asks`, and `main.blood` does it.
+
+@derive(Copy, Eq, Show)
+pub enum Tab { Code, Tests, Solution }
+
+pub enum Msg {
+    Go { to: Place }
+    Theme
+    /// Folds or unfolds a subject in the list of lessons.
+    Fold { subject: str }
+    /// Shows or hides the list of lessons in a narrow window.
+    List
+    Pick { exercise: str }
+    Show { tab: Tab }
+    Type { edit: Edit, cols: u64 }
+    /// The pointer goes down on the text at `at`, moves there while it is down, and comes up.
+    Press { at: u64, extend: bool, word: bool, cols: u64 }
+    Drag { at: u64, cols: u64 }
+    Release
+    EditorFocus { on: bool }
+    Copy { cut: bool, cols: u64 }
+    Paste { cols: u64 }
+    CopyText { text: str }
+    Check
+    StartOver
+    AskSolution
+    KeepTrying
+    ShowSolution
+    MarkRead
+    Search { words: str }
+    Tick
+}
+
+/// What only the program around the window can do.
+pub enum Ask {
+    /// Reads the progress again. An AI app may have changed it.
+    Reload
+    Check { exercise: str, code: str }
+    /// Notes an event of `bloodletter.study.Event`.
+    Record { kind: str, concept: str, exercise: str }
+    Keep { name: str, text: str }
+    CopyText { text: str }
+    Paste { cols: u64 }
+}
+
+/// What the compiler said about an answer.
+pub struct Verdict {
+    /// `passed`, `refused` when it doesn't compile, `failed` when a test fails, `sidestepped` when it
+    /// passes without the lesson's topic, or `broken` when the check didn't run.
+    pub state: str
+    pub report: str
+    /// The code it is about.
+    pub code: str
+}
+
+pub struct State {
+    pub course: bloodletter.study.Course
+    pub manual: Manual
+    pub groups: Vec<Group>
+    pub place: Place
+    pub light: bool = false
+    /// Whether this is macOS, where the window's buttons lie on what the window draws and editors have
+    /// keys of their own.
+    pub mac: bool = false
+    /// Drafts of answers by exercise, and the theme.
+    pub notes: std.Map<str, str>
+
+    /// The lesson that is open, also while another place shows.
+    pub concept: str = ""
+    pub exercise: str = ""
+    pub idea: Vec<Block> = []
+    /// The compiler errors that the lesson names, and what they mean.
+    pub errors: Vec<(str, Vec<Block>)> = []
+    pub prompt: Vec<Block> = []
+    pub open: Vec<str> = []
+    pub listed: bool = false
+
+    pub editor: Editor
+    pub tests: Editor
+    pub solution: Option<Editor> = .None
+    pub tab: Tab = .Code
+    pub focused: bool = false
+    pub dragging: bool = false
+    /// How many characters fit in a row of the editor.
+    pub cols: u64 = 80
+    pub verdict: Option<Verdict> = .None
+    /// The exercise and code that are being checked.
+    pub checking: Option<(str, str)> = .None
+    /// Whether the compiler has prepared its library.
+    pub ready: bool = false
+    pub asking: bool = false
+    pub unsaved: bool = false
+
+    pub words: str = ""
+    pub page: Vec<Block> = []
+
+    pub asks: Vec<Ask> = []
+    /// The place on a page to scroll to once it is drawn.
+    pub jump: str = ""
+    /// Whether the caret moved, so that it has to be in view.
+    pub follow: bool = false
+    /// How high the part of the editor that shows is, once it is known.
+    pub editor_h: f32 = 0.0
+    /// A problem to tell the learner about, such as a progress file that can't be read.
+    pub trouble: str = ""
+}
+
+pub fn State.new(move course: bloodletter.study.Course, move manual: Manual, move notes: std.Map<str, str>) -> State {
+    let fresh = is_fresh(course)
+    let light = notes.lookup("theme") == .Some("light")
+    let groups = groups_of(course, manual)
+    let s = State {
+        course: move course, manual: move manual, groups: move groups, notes: move notes, light
+        place: .Home, editor: Editor.new(""), tests: Editor.new("", true)
+    }
+    s.go(if fresh { .Home } else { .Learn { concept: "" } })
+    s.asks.clear()
+    s
+}
+
+/// Whether someone has just arrived and done nothing yet.
+pub fn is_fresh(course: bloodletter.study.Course) -> bool {
+    course.subjects.all { s => s.concepts.all { c => c.level == bloodletter.core.Level.Unseen } }
+}
+
+/// Where the concept `id` is: its subject and its place there.
+pub fn find(course: bloodletter.study.Course, id: str) -> Option<(u64, u64)> {
+    for i in 0..course.subjects.len() {
+        for j in 0..course.subjects[i].concepts.len() {
+            if course.subjects[i].concepts[j].id == id { return .Some((i, j)) }
+        }
+    }
+    .None
+}
+
+/// Whether someone solved an exercise alone, but not yet all that the lesson has.
+pub fn is_partly(c: bloodletter.study.ConceptView) -> bool { c.left > 0 && c.level > bloodletter.core.Level.Helped }
+
+pub fn is_learned(c: bloodletter.study.ConceptView) -> bool { c.left == 0 && c.level > bloodletter.core.Level.Helped }
+
+/// What a review date means today, or nothing when none is planned.
+pub fn due_words(due_day: u32, today: u32) -> str {
+    if due_day == 0 { return "" }
+    if due_day <= today { return "Review due" }
+    let wait = due_day - today
+    if wait == 1 { "Review tomorrow" } else { "Review in $wait days" }
+}
+
+priv fn draft_name(exercise: str) -> str { "draft.$exercise" }
+
+pub fn State.update(mut s: State, move msg: Msg) {
+    match move msg {
+        .Go { to } => s.go(to)
+        .Theme => {
+            s.light = !s.light
+            s.asks.push(.Keep { name: "theme", text: if s.light { "light" } else { "dark" } })
+        }
+        .Fold { subject } => if s.open.contains(subject) { s.open = [o.clone() for o in s.open if o != subject] } else { s.open.push(subject.clone()) }
+        .List => s.listed = !s.listed
+        .Pick { exercise } => s.pick(exercise)
+        .Show { tab } => {
+            s.tab = tab
+            s.follow = false
+        }
+        .Type { edit, cols } => s.type_in(edit, cols)
+        .Press { at, extend, word, cols } => {
+            s.dragging = !word
+            s.type_in(if word { .SelectWord { at } } else { .Put { at, extend } }, cols)
+        }
+        .Drag { at, cols } => if s.dragging { s.type_in(.Put { at, extend: true }, cols) }
+        .Release => s.dragging = false
+        .EditorFocus { on } => {
+            s.focused = on
+            s.dragging = false
+        }
+        .Copy { cut, cols } => {
+            let text = s.shown().selected()
+            if text.is_empty() { return }
+            s.asks.push(.CopyText { text: move text })
+            if cut { s.type_in(.Back, cols) }
+        }
+        .Paste { cols } => s.asks.push(.Paste { cols })
+        .CopyText { text } => s.asks.push(.CopyText { text: text.clone() })
+        .Check => s.check()
+        .StartOver => {
+            let starter = s.starter()
+            s.editor.apply(.SelectAll, 1)
+            s.editor.apply(.Insert { text: starter }, 1)
+            s.editor.apply(.Go { to: .Top, extend: false }, 1)
+            s.verdict = .None
+            s.tab = .Code
+            s.unsaved = true
+            s.follow = true
+        }
+        .AskSolution => s.asking = true
+        .KeepTrying => s.asking = false
+        .ShowSolution => {
+            s.asking = false
+            s.asks.push(.Record { kind: "gave-up", concept: s.concept.clone(), exercise: s.exercise.clone() })
+        }
+        .MarkRead => s.asks.push(.Record { kind: "explained", concept: s.concept.clone(), exercise: "" })
+        .Search { words } => s.words = words.clone()
+        .Tick => if s.unsaved { s.save_draft() }
+    }
+}
+
+priv fn State.go(mut s: State, to: Place) {
+    s.save_draft()
+    s.jump = ""
+    s.asks.push(.Reload)
+    match to {
+        .Learn { concept } => {
+            let id = if !concept.is_empty() { concept.clone() } else if !s.concept.is_empty() { s.concept.clone() } else { s.course.next.clone() }
+            if find(s.course, id).is_none() { id = s.course.subjects[0].concepts[0].id.clone() }
+            s.open_lesson(id)
+            s.listed = false
+            s.place = .Learn { concept: move id }
+        }
+        .Manual { page, part } => {
+            if s.place is .Manual { page: old, .. } && old == page {} else { s.page = page_blocks(page, s.course, s.manual) }
+            s.jump = part.clone()
+            s.place = to.clone()
+        }
+        _ => s.place = to.clone()
+    }
+}
+
+priv fn State.open_lesson(mut s: State, id: str) {
+    if id == s.concept { return }
+    let .Some(at) = find(s.course, id) else { return }
+    s.concept = id.clone()
+    s.idea = parse(s.course.subjects[at.0].concepts[at.1].idea)
+    s.errors = [(name.clone(), parse(error_meaning(name))) for name in s.course.subjects[at.0].concepts[at.1].errors]
+    let subject = s.course.subjects[at.0].id.clone()
+    if !s.open.contains(subject) { s.open.push(move subject) }
+    let first = s.next_exercise("") ?? (if s.course.subjects[at.0].concepts[at.1].exercises.len() > 0 { s.course.subjects[at.0].concepts[at.1].exercises[0].id.clone() } else { "" })
+    s.exercise = ""
+    s.pick(first)
+}
+
+/// The next exercise of the open lesson that is unsolved and needed no help today, other than `but`.
+pub fn State.next_exercise(s: State, but: str) -> Option<str> {
+    let at = find(s.course, s.concept)?
+    for e in s.course.subjects[at.0].concepts[at.1].exercises {
+        if !e.solved && !e.helped_today && e.id != but { return .Some(e.id.clone()) }
+    }
+    .None
+}
+
+priv fn State.pick(mut s: State, id: str) {
+    if id == s.exercise { return }
+    s.save_draft()
+    s.exercise = id.clone()
+    s.verdict = .None
+    s.solution = .None
+    s.asking = false
+    s.tab = .Code
+    s.prompt = []
+    let .Some(at) = find(s.course, s.concept) else { return }
+    for i in 0..s.course.subjects[at.0].concepts[at.1].exercises.len() {
+        let e = s.course.subjects[at.0].concepts[at.1].exercises[i].clone()
+        if e.id != id { continue }
+        s.prompt = parse(e.prompt)
+        s.editor = Editor.new(s.notes.lookup(draft_name(id)) ?? e.starter)
+        s.tests = Editor.new(e.tests, true)
+    }
+}
+
+/// The code that the open exercise starts with.
+pub fn State.starter(s: State) -> str {
+    let .Some(at) = find(s.course, s.concept) else { return "" }
+    for e in s.course.subjects[at.0].concepts[at.1].exercises { if e.id == s.exercise { return e.starter.clone() } }
+    ""
+}
+
+/// The text of the tab that is open.
+pub fn State.shown(s: State) -> view Editor from { s } {
+    if s.tab is .Tests { return s.tests }
+    if s.tab is .Solution && s.solution is .Some(e) { return e }
+    s.editor
+}
+
+priv fn State.type_in(mut s: State, edit: Edit, cols: u64) {
+    s.follow = true
+    s.cols = cols
+    match s.tab {
+        .Tests => s.tests.apply(edit, cols)
+        .Solution => if s.solution is .Some(old) {
+            let e = old.clone()
+            e.apply(edit, cols)
+            s.solution = .Some(move e)
+        }
+        .Code => {
+            let before = s.editor.text.clone()
+            s.editor.apply(edit, cols)
+            if s.editor.text != before { s.unsaved = true }
+        }
+    }
+}
+
+/// Remembers the answer, so that it is there next time. One that is still the starting code is forgotten.
+pub fn State.save_draft(mut s: State) {
+    if !s.unsaved || s.exercise.is_empty() { return }
+    s.unsaved = false
+    let name = draft_name(s.exercise)
+    let text = if s.editor.text == s.starter() { "" } else { s.editor.text.clone() }
+    if text.is_empty() { let _ = s.notes.remove(name) } else { s.notes.insert(name.clone(), text.clone()) }
+    s.asks.push(.Keep { name: move name, text: move text })
+}
+
+priv fn State.check(mut s: State) {
+    if s.checking.is_some() || s.exercise.is_empty() || !(s.place is .Learn { .. }) { return }
+    s.save_draft()
+    s.verdict = .None
+    s.checking = .Some((s.exercise.clone(), s.editor.text.clone()))
+    s.asks.push(.Check { exercise: s.exercise.clone(), code: s.editor.text.clone() })
+}
+
+/// Takes in what the compiler said about the exercise that was being checked. The learner may have gone
+/// on to another one since.
+pub fn State.take_verdict(mut s: State, state: str, report: str) {
+    let .Some(asked) = s.checking.clone() else { return }
+    s.checking = .None
+    if state == "passed" {
+        for subject in s.course.subjects { for c in subject.concepts { for e in c.exercises {
+            if e.id == asked.0 { s.asks.push(.Record { kind: "solved", concept: c.id.clone(), exercise: e.id.clone() }) }
+        } } }
+    }
+    if asked.0 == s.exercise { s.verdict = .Some(Verdict { state: state.clone(), report: report.clone(), code: asked.1.clone() }) }
+}
+
+/// Takes in the course after an event. `solution` is there after giving up on `exercise`.
+pub fn State.take_course(mut s: State, move course: bloodletter.study.Course, exercise: str, solution: str) {
+    s.course = move course
+    if !solution.is_empty() && exercise == s.exercise {
+        s.solution = .Some(Editor.new(solution, true))
+        s.tab = .Solution
+    }
+}

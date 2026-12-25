@@ -1,0 +1,366 @@
+namespace bloodletter.gui
+
+// The code editor's text, caret and history. It knows nothing about the window. Positions are bytes, and
+// always lie between two characters. Every character is one column wide, because the font is monospaced.
+
+priv const INDENT: str = "    "
+priv const MAX_HISTORY: u64 = 200
+
+/// Where the caret goes.
+@derive(Copy, Eq, Show)
+pub enum Motion { Left, Right, Up, Down, WordLeft, WordRight, LineStart, LineEnd, Top, Bottom }
+
+/// One thing the learner does in the editor.
+pub enum Edit {
+    Insert { text: str }
+    NewLine
+    Indent
+    Outdent
+    Comment
+    Back
+    BackWord
+    BackLine
+    Delete
+    Undo
+    Redo
+    SelectAll
+    Go { to: Motion, extend: bool }
+    Put { at: u64, extend: bool }
+    SelectWord { at: u64 }
+}
+
+priv struct Moment { text: str, anchor: u64, caret: u64 }
+
+pub struct Editor {
+    pub text: str
+    pub caret: u64 = 0
+    /// The other end of the selection. The same as `caret` when nothing is selected.
+    pub anchor: u64 = 0
+    pub read_only: bool = false
+    /// The column that moving up and down aims for.
+    priv goal: Option<u64> = .None
+    priv undo: Vec<Moment> = []
+    priv redo: Vec<Moment> = []
+    /// The last edit typed a character, so the next one joins it in the history.
+    priv typing: bool = false
+}
+
+/// One row on the screen. A long line takes several.
+@derive(Copy, Eq, Show)
+pub struct Row {
+    pub line: u64
+    pub start: u64
+    pub end: u64
+    pub first: bool
+}
+
+pub fn Editor.new(text: str, read_only: bool = false) -> Editor { Editor { text: text.clone(), read_only } }
+
+/// The selection as (start, end).
+pub fn Editor.selection(e: Editor) -> (u64, u64) { (std.num.min(e.caret, e.anchor), std.num.max(e.caret, e.anchor)) }
+
+pub fn Editor.selected(e: Editor) -> str {
+    let (from, to) = e.selection()
+    e.text[from..to].clone()
+}
+
+/// Splits `text` into rows of at most `cols` characters.
+pub fn rows_of(text: str, cols: u64) -> Vec<Row> {
+    let wide = std.num.max(cols, 1)
+    let out: Vec<Row> = []
+    let line: u64 = 0
+    let start: u64 = 0
+    let used: u64 = 0
+    let first = true
+    let at: u64 = 0
+    while at < text.len() {
+        if text.byte(at) == '\n' {
+            out.push(Row { line, start, end: at, first })
+            line += 1
+            at += 1
+            start = at
+            used = 0
+            first = true
+            continue
+        }
+        if used == wide {
+            out.push(Row { line, start, end: at, first })
+            start = at
+            used = 0
+            first = false
+        }
+        at = after(text, at)
+        used += 1
+    }
+    out.push(Row { line, start, end: text.len(), first })
+    out
+}
+
+/// The row that shows position `at`.
+pub fn row_at(rows: Vec<Row>, at: u64) -> u64 {
+    let found: u64 = 0
+    for i in 0..rows.len() { if rows[i].start <= at { found = i } }
+    found
+}
+
+/// How many characters lie between two positions.
+pub fn width(text: str, from: u64, to: u64) -> u64 {
+    let n: u64 = 0
+    for i in from..to { if (text.byte(i) & 0xC0) != 0x80 { n += 1 } }
+    n
+}
+
+/// The position `col` characters into `row`, or its end.
+pub fn position(text: str, row: Row, col: u64) -> u64 {
+    let at = row.start
+    let left = col
+    while left > 0 && at < row.end {
+        at = after(text, at)
+        left -= 1
+    }
+    at
+}
+
+priv fn after(text: str, at: u64) -> u64 {
+    if at >= text.len() { return text.len() }
+    let next = at + 1
+    while next < text.len() && (text.byte(next) & 0xC0) == 0x80 { next += 1 }
+    next
+}
+
+priv fn before(text: str, at: u64) -> u64 {
+    if at == 0 { return 0 }
+    let back = at - 1
+    while back > 0 && (text.byte(back) & 0xC0) == 0x80 { back -= 1 }
+    back
+}
+
+priv fn in_word(b: u8) -> bool { b >= 0x80 || b == '_' || std.text.is_ascii_alnum(b) }
+
+priv fn word_left(text: str, from: u64) -> u64 {
+    let at = from
+    while at > 0 && !in_word(text.byte(at - 1)) { at -= 1 }
+    while at > 0 && in_word(text.byte(at - 1)) { at -= 1 }
+    at
+}
+
+priv fn word_right(text: str, from: u64) -> u64 {
+    let at = from
+    while at < text.len() && !in_word(text.byte(at)) { at += 1 }
+    while at < text.len() && in_word(text.byte(at)) { at += 1 }
+    at
+}
+
+priv fn line_start(text: str, from: u64) -> u64 {
+    let at = from
+    while at > 0 && text.byte(at - 1) != '\n' { at -= 1 }
+    at
+}
+
+priv fn line_end(text: str, from: u64) -> u64 {
+    let at = from
+    while at < text.len() && text.byte(at) != '\n' { at += 1 }
+    at
+}
+
+/// The first character of the line that isn't a space, or the end of the line.
+priv fn text_start(text: str, from: u64) -> u64 {
+    let at = line_start(text, from)
+    while at < text.len() && text.byte(at) == ' ' { at += 1 }
+    at
+}
+
+/// Does `edit`. `cols` is how many characters fit on a row, which moving up and down depends on.
+pub fn Editor.apply(mut e: Editor, edit: Edit, cols: u64) {
+    let typing = e.typing
+    e.typing = false
+    let goal = e.goal
+    e.goal = .None
+    match edit {
+        .Go { to, extend } => {
+            e.goal = goal
+            e.go(to, extend, cols)
+            return
+        }
+        .Put { at, extend } => {
+            e.caret = std.num.min(at, e.text.len())
+            if !extend { e.anchor = e.caret }
+            return
+        }
+        .SelectWord { at } => {
+            let from = at
+            while from > 0 && in_word(e.text.byte(from - 1)) { from -= 1 }
+            let to = at
+            while to < e.text.len() && in_word(e.text.byte(to)) { to += 1 }
+            e.anchor = from
+            e.caret = to
+            return
+        }
+        .SelectAll => {
+            e.anchor = 0
+            e.caret = e.text.len()
+            return
+        }
+        _ => {}
+    }
+    if e.read_only { return }
+    let (from, to) = e.selection()
+    match edit {
+        .Insert { text } => {
+            let clean = text.replace("\r\n", "\n").replace("\t", INDENT)
+            if clean == "}" && from == to && from > 0 && e.text[line_start(e.text, from)..from].trim() == "" {
+                // A closing bracket moves back to where its block began.
+                let start = line_start(e.text, from)
+                e.replace(if from - start >= INDENT.len() { from - INDENT.len() } else { start }, to, "}", false)
+                return
+            }
+            let one = clean.len() == 1 && clean != " "
+            e.replace(from, to, clean, typing && one && from == to)
+            e.typing = one
+        }
+        .NewLine => {
+            let start = line_start(e.text, from)
+            let depth = std.num.min(text_start(e.text, from), from) - start
+            let opens = from > start && e.text.byte(from - 1) == '{'
+            let closes = to < e.text.len() && e.text.byte(to) == '}'
+            let inner = "\n${" ".repeat(depth + (if opens { INDENT.len() } else { 0 }))}"
+            if opens && closes {
+                e.replace(from, to, "$inner\n${" ".repeat(depth)}", false)
+                e.caret = from + inner.len()
+                e.anchor = e.caret
+            } else { e.replace(from, to, inner, false) }
+        }
+        .Indent => if from == to {
+            let used = width(e.text, line_start(e.text, from), from) % INDENT.len()
+            e.replace(from, to, " ".repeat(INDENT.len() - used), false)
+        } else { e.each_line { line => if line.trim() == "" { line.clone() } else { "$INDENT$line" } } }
+        .Outdent => e.each_line { line =>
+            let cut: u64 = 0
+            while cut < INDENT.len() && cut < line.len() && line.byte(cut) == ' ' { cut += 1 }
+            line[cut..].clone()
+        }
+        .Comment => {
+            let all = true
+            for line in e.text[line_start(e.text, from)..line_end(e.text, to)].lines() {
+                if line.trim() != "" && !line.trim().starts_with("//") { all = false }
+            }
+            e.each_line { line =>
+                if line.trim() == "" { line.clone() } else {
+                    let lead: u64 = 0
+                    while line.byte(lead) == ' ' { lead += 1 }
+                    if !all { "${line[..lead]}// ${line[lead..]}" } else {
+                        let rest = line[lead + 2..]
+                        "${line[..lead]}${rest.strip_prefix(" ") ?? rest}"
+                    }
+                }
+            }
+        }
+        .Back => if from != to { e.replace(from, to, "", false) } else if from > 0 {
+            // Spaces at the start of a line go four at a time, as Tab made them.
+            let start = line_start(e.text, from)
+            let lead = from - start
+            let step = if lead > 0 && text_start(e.text, from) >= from { (lead - 1) % INDENT.len() + 1 } else { from - before(e.text, from) }
+            e.replace(from - step, to, "", false)
+        }
+        .BackWord => e.replace(if from == to { word_left(e.text, from) } else { from }, to, "", false)
+        .BackLine => {
+            let start = line_start(e.text, from)
+            e.replace(if from != to { from } else if start == from { before(e.text, from) } else { start }, to, "", false)
+        }
+        .Delete => e.replace(from, if from == to { after(e.text, to) } else { to }, "", false)
+        .Undo => e.step_back()
+        .Redo => e.step_forward()
+        _ => {}
+    }
+}
+
+/// Puts `with` in place of the text between `from` and `to`. When `join` is set, one undo takes back this
+/// edit together with the one before it.
+priv fn Editor.replace(mut e: Editor, from: u64, to: u64, with: str, join: bool) {
+    if from == to && with.is_empty() { return }
+    if !join {
+        if e.undo.len() == MAX_HISTORY { e.undo.remove(0) ?? return }
+        e.undo.push(e.moment())
+    }
+    e.redo.clear()
+    let text = std.text.with_capacity(e.text.len() + with.len())
+    text.push(e.text[..from])
+    text.push(with)
+    text.push(e.text[to..])
+    e.text = move text
+    e.caret = from + with.len()
+    e.anchor = e.caret
+}
+
+priv fn Editor.moment(e: Editor) -> Moment { Moment { text: e.text.clone(), anchor: e.anchor, caret: e.caret } }
+
+priv fn Editor.restore(mut e: Editor, move m: Moment) {
+    e.anchor = m.anchor
+    e.caret = m.caret
+    e.text = m.text.clone()
+}
+
+priv fn Editor.step_back(mut e: Editor) {
+    let now = e.moment()
+    let old = e.undo.pop() ?? return
+    e.redo.push(move now)
+    e.restore(move old)
+}
+
+priv fn Editor.step_forward(mut e: Editor) {
+    let now = e.moment()
+    let next = e.redo.pop() ?? return
+    e.undo.push(move now)
+    e.restore(move next)
+}
+
+/// Changes every line that the selection touches, and keeps them selected.
+priv fn Editor.each_line(mut e: Editor, change: |str| -> str) {
+    let (from, to) = e.selection()
+    let start = line_start(e.text, from)
+    // A selection that ends at the start of a line doesn't include that line.
+    let end = if to > from && line_start(e.text, to) == to { to - 1 } else { line_end(e.text, to) }
+    let old = e.text[start..end].clone()
+    let changed: Vec<str> = []
+    for line in old.split("\n") { changed.push(change(line)) }
+    let new = std.text.join(changed, "\n")
+    if new == old { return }
+    let one = from == to
+    let col = from - start
+    e.replace(start, end, new, false)
+    if one {
+        e.caret = start + (if new.len() >= old.len() { col + (new.len() - old.len()) } else { col.saturating_sub(old.len() - new.len()) })
+        e.anchor = e.caret
+    } else { e.anchor = start }
+}
+
+priv fn Editor.go(mut e: Editor, to: Motion, extend: bool, cols: u64) {
+    let (from, end) = e.selection()
+    let vertical = to is .Up | .Down
+    if !vertical { e.goal = .None }
+    let at = match to {
+        .Left => if from != end && !extend { from } else { before(e.text, e.caret) }
+        .Right => if from != end && !extend { end } else { after(e.text, e.caret) }
+        .WordLeft => word_left(e.text, e.caret)
+        .WordRight => word_right(e.text, e.caret)
+        .LineStart => {
+            // First to the text, then to the edge.
+            let text = text_start(e.text, e.caret)
+            if e.caret == text { line_start(e.text, e.caret) } else { text }
+        }
+        .LineEnd => line_end(e.text, e.caret)
+        .Top => 0
+        .Bottom => e.text.len()
+        .Up | .Down => {
+            let rows = rows_of(e.text, cols)
+            let row = row_at(rows, e.caret)
+            let col = e.goal ?? width(e.text, rows[row].start, e.caret)
+            e.goal = .Some(col)
+            if to is .Up {
+                if row == 0 { 0 } else { position(e.text, rows[row - 1], col) }
+            } else if row + 1 == rows.len() { e.text.len() } else { position(e.text, rows[row + 1], col) }
+        }
+    }
+    e.caret = at
+    if !extend { e.anchor = at }
+}

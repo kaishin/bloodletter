@@ -1,0 +1,228 @@
+namespace bloodletter.gui
+
+priv const LIST_W: f32 = 290.0
+/// Narrower windows fold the list of lessons away.
+priv const WIDE: f32 = 1150.0
+
+pub fn draw_learn(mut v: ui.View<Msg>, look: Look, s: State, w: f32) {
+    let wide = w >= WIDE
+    let list = wide || s.listed
+    let room = if list { w - LIST_W - 1.0 } else { w }
+    let left = std.f32.round(room * 5.0 / 12.0)
+    v.row("learn", ui.Box { h: .Fill }) { mut v =>
+        if list {
+            draw_list(mut v, look, s)
+            upright(mut v, look, "edge")
+        }
+        // With the list open in a narrow window, the lesson makes room for the exercise.
+        if wide || !s.listed {
+            v.scroll("lesson-${s.concept}", ui.Box { w: .Fixed(left), h: .Fill }) { mut v => draw_lesson(mut v, look, s, left, wide) }
+            upright(mut v, look, "middle")
+            draw_bench(mut v, look, s, room - left - 1.0)
+        } else { draw_bench(mut v, look, s, room) }
+    }
+}
+
+priv fn drop_of(mut v: ui.View<Msg>, look: Look, c: bloodletter.study.ConceptView) {
+    let (fill, name): (f32, str) = if is_partly(c) { (0.75, "Partly solved") } else {
+        match c.level {
+            .Unseen => (0.0, "Not started")
+            .Read => (0.25, "Read")
+            .Helped => (0.55, "Solved with help")
+            .Alone => (1.0, "Solved alone")
+            .Kept => (1.0, "Remembered")
+        }
+    }
+    drop(mut v, look, "drop", 17.0, fill, c.level == bloodletter.core.Level.Kept, name)
+}
+
+priv fn draw_list(mut v: ui.View<Msg>, look: Look, s: State) {
+    let head = v.style(ui.Style { pad: ui.Insets.xy(10.0, 8.0), hover_bg: .Some(look.wash) })
+    let item = ui.Style { pad: ui.Insets.xy(10.0, 7.0), hover_bg: .Some(look.sunk) }
+    let plain_item = v.style(item)
+    let here = v.style(ui.Style { bg: .Some(look.wash), hover_bg: .Some(look.wash), ..item })
+    v.scroll("lessons", ui.Box { w: .Fixed(LIST_W), h: .Fill }) { mut v =>
+        v.col("all", ui.Box { pad: ui.Insets.xy(10.0, 12.0) }) { mut v =>
+            for subject in s.course.subjects {
+                let due = subject.concepts.any { c => c.due_day > 0 && c.due_day <= s.course.day }
+                let learned = subject.concepts.count { c => is_learned(c) }
+                v.row("s-${subject.id}", ui.Box { style: head, gap: 10.0, align: .Center }) { mut v =>
+                    v.on_click(.Fold { subject: subject.id.clone() })
+                    words(mut v, "name", std.text.upper(subject.name), 14.0, FACE_HEAD, look.ink)
+                    if due { words(mut v, "due", "Review", 12.5, FACE_BOLD, look.blood) }
+                    v.space()
+                    words(mut v, "count", "$learned of ${subject.concepts.len()}", 13.0, FACE_TEXT, look.soft)
+                }
+                if !s.open.contains(subject.id) { continue }
+                v.col("c-${subject.id}", ui.Box { pad: ui.Insets { left: 0.0, top: 2.0, right: 0.0, bottom: 12.0, specified: true } }) { mut v =>
+                    for c in subject.concepts {
+                        let on = c.id == s.concept
+                        v.row(c.id, ui.Box { style: if on { here } else { plain_item }, gap: 10.0, align: .Center }) { mut v =>
+                            v.on_click(.Go { to: .Learn { concept: c.id.clone() } })
+                            drop_of(mut v, look, c)
+                            let back = c.due_day > 0 && c.due_day <= s.course.day
+                            narrow_words(mut v, "name", c.name, if back { 20 } else { 26 }, 14.0, 20.0, if on { FACE_MEDIUM } else { FACE_TEXT }, if on { look.ink } else { look.soft })
+                            v.space()
+                            if back { words(mut v, "due", "Review", 12.5, FACE_BOLD, look.blood) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_lesson(mut v: ui.View<Msg>, look: Look, s: State, w: f32, wide: bool) {
+    let .Some(at) = find(s.course, s.concept) else { return }
+    let c = s.course.subjects[at.0].concepts[at.1]
+    let inner = w - 68.0
+    v.col("text", ui.Box { pad: ui.Insets { left: 34.0, top: 30.0, right: 34.0, bottom: 50.0, specified: true } }) { mut v =>
+        if !wide {
+            push_button(mut v, look, "list", "All lessons", .Plain, .List)
+            v.spacer("under", .Fill, .Fixed(18.0))
+        }
+        let status = if is_partly(c) { "Partly solved" } else {
+            match c.level { .Unseen => "Not started", .Read => "Read, not solved yet", .Helped => "Solved with help", .Alone => "Solved alone", .Kept => "Remembered" }
+        }
+        let due = due_words(c.due_day, s.course.day)
+        words(mut v, "status", if due.is_empty() { status } else { "$status, ${std.text.lower(due)}" }, 14.0, FACE_TEXT, look.soft)
+        v.spacer("a", .Fill, .Fixed(8.0))
+        headline(mut v, look, "title", c.name, 30.0, inner)
+        v.spacer("b", .Fill, .Fixed(16.0))
+        let needs: Vec<Seg> = []
+        for id in c.needs {
+            let .Some(need) = find(s.course, id) else { continue }
+            let other = s.course.subjects[need.0].concepts[need.1]
+            if other.level > bloodletter.core.Level.Helped { continue }
+            needs.push(Seg { text: if needs.is_empty() { "Easier after " } else { " and " }, tone: .Soft })
+            needs.push(Seg { text: other.name.clone(), tone: .Link, to: .Some(.Learn { concept: other.id.clone() }) })
+        }
+        if needs.len() > 0 {
+            needs.push(Seg { text: ".", tone: .Soft })
+            draw_segs(mut v, look, "needs", needs, inner, 14.0, true)
+            v.spacer("c", .Fill, .Fixed(14.0))
+        }
+        v.col("idea", ui.Box {}) { mut v => draw_blocks(mut v, look, s.idea, inner, 15.0) }
+        section(mut v, look, "example-title", "Example")
+        draw_example(mut v, look, "example", c.example.trim(), inner)
+        if s.errors.len() > 0 {
+            section(mut v, look, "errors-title", "Compiler errors you may see")
+            for i in 0..s.errors.len() {
+                v.col_at("error", i, ui.Box { gap: 3.0, pad: ui.Insets { left: 0.0, top: 0.0, right: 0.0, bottom: 14.0, specified: true } }) { mut v =>
+                    words(mut v, "name", s.errors[i].0, 13.5, FACE_CODE, look.blood)
+                    draw_blocks(mut v, look, s.errors[i].1, inner, 14.0)
+                }
+            }
+        }
+        if further(c.id, c.topic, s.manual) is .Some(more) {
+            v.spacer("d", .Fill, .Fixed(22.0))
+            let line: Vec<Seg> = [Seg { text: "In the manual: " }, Seg { text: more.1.clone(), tone: .Link, to: .Some(.Manual { page: more.0.clone(), part: "" }) }]
+            draw_segs(mut v, look, "more", line, inner, 14.0, false)
+        }
+        if c.level == bloodletter.core.Level.Unseen {
+            v.spacer("e", .Fill, .Fixed(22.0))
+            push_button(mut v, look, "read", "Mark as read", .Plain, .MarkRead)
+        }
+    }
+}
+
+priv fn section(mut v: ui.View<Msg>, look: Look, key: str, name: str) {
+    v.col(key, ui.Box { pad: ui.Insets { left: 0.0, top: 30.0, right: 0.0, bottom: 10.0, specified: true } }) { mut v => headline(mut v, look, "name", name, 16.0, 400.0) }
+}
+
+/// The exercise: what to do, the editor, and what the compiler said.
+priv fn draw_bench(mut v: ui.View<Msg>, look: Look, s: State, w: f32) {
+    let .Some(at) = find(s.course, s.concept) else { return }
+    let c = s.course.subjects[at.0].concepts[at.1]
+    let panel = v.style(ui.Style { bg: .Some(look.panel) })
+    v.col("bench", ui.Box { w: .Fixed(w), h: .Fill, style: panel }) { mut v =>
+        let title = ""
+        for e in c.exercises { if e.id == s.exercise { title = e.title.clone() } }
+        if title.is_empty() { return }
+        if c.exercises.len() > 1 {
+            v.row("pick", ui.Box { gap: 18.0, pad: ui.Insets.xy(22.0, 0.0) }) { mut v =>
+                for e in c.exercises { tab(mut v, look, e.id, if e.solved { "${e.title} ✓" } else { e.title }, e.id == s.exercise, .Pick { exercise: e.id.clone() }) }
+            }
+            hairline(mut v, look, "under-pick")
+        }
+        v.col("task", ui.Box { gap: 8.0, pad: ui.Insets { left: 22.0, top: 18.0, right: 22.0, bottom: 8.0, specified: true } }) { mut v =>
+            headline(mut v, look, "title", title, 18.0, w - 44.0)
+            draw_blocks(mut v, look, s.prompt, w - 44.0, 14.5)
+        }
+        v.row("tabs", ui.Box { gap: 20.0, pad: ui.Insets.xy(22.0, 0.0) }) { mut v =>
+            tab(mut v, look, "code", "YOUR CODE", s.tab is .Code, .Show { tab: .Code })
+            tab(mut v, look, "tests", "TESTS", s.tab is .Tests, .Show { tab: .Tests })
+            if s.solution.is_some() { tab(mut v, look, "solution", "SOLUTION", s.tab is .Solution, .Show { tab: .Solution }) }
+        }
+        hairline(mut v, look, "under-tabs")
+        v.scroll(editor_name(s), ui.Box { h: .Fill, min_h: 120.0 }) { mut v => draw_editor(mut v, look, s.shown(), w, s.editor_h, s.focused, s.dragging, s.mac) }
+        hairline(mut v, look, "over-result")
+        draw_result(mut v, look, s, w)
+    }
+}
+
+/// The editor's scrolled area has a name of its own for each text, so that each starts at the top.
+priv fn editor_name(s: State) -> str { "edit-${s.exercise}-${match s.tab { .Code => "code", .Tests => "tests", .Solution => "solution" }}" }
+
+pub fn editor_scroll(s: State) -> ui.Id { ui.key("root").child("learn").child("bench").child(editor_name(s)) }
+
+priv fn draw_result(mut v: ui.View<Msg>, look: Look, s: State, w: f32) {
+    let passed = s.verdict is .Some(p) && p.state == "passed"
+    v.col("result", ui.Box { pad: ui.Insets.xy(22.0, 14.0), gap: 12.0 }) { mut v =>
+        if s.verdict is .Some(said) {
+            let old = said.code != s.editor.text
+            let title = match said.state {
+                "passed" => "Passed"
+                "refused" => "It doesn't compile yet"
+                "failed" => "It compiles, but a test fails"
+                "sidestepped" => "It works, but doesn't use this lesson's topic yet"
+                _ => "The check didn't run"
+            }
+            v.row("verdict", ui.Box { gap: 10.0, align: .Center }) { mut v =>
+                words(mut v, "title", title, 14.5, FACE_BOLD, if passed { look.good } else { look.blood })
+                if old { words(mut v, "old", "You have changed the code since this check.", 13.0, FACE_TEXT, look.soft) }
+            }
+            if !passed && !said.report.trim().is_empty() {
+                v.scroll("report", ui.Box { max_h: 190.0 }) { mut v =>
+                    draw_report(mut v, said.report, w - 44.0, if old { look.soft } else { look.ink })
+                }
+            }
+        }
+        v.row("actions", ui.Box { gap: 10.0, align: .Center }) { mut v =>
+            if passed {
+                if s.next_exercise(s.exercise) is .Some(other) {
+                    push_button(mut v, look, "next", "Next exercise", .Main, .Pick { exercise: other.clone() })
+                } else if s.course.next != s.concept && find(s.course, s.course.next) is .Some(at) {
+                    let name = s.course.subjects[at.0].concepts[at.1].name
+                    push_button(mut v, look, "next", if w > 720.0 { "Next: $name" } else { "Next lesson" }, .Main, .Go { to: .Learn { concept: s.course.next.clone() } })
+                }
+            }
+            if s.checking.is_some() {
+                push_button(mut v, look, "check", if s.ready { "Checking…" } else { "Preparing the compiler, only this once…" }, .Off, .Check)
+            } else { push_button(mut v, look, "check", "Check my code", if passed { .Plain } else { .Main }, .Check) }
+            let same = s.editor.text == s.starter()
+            push_button(mut v, look, "over", "Start over", if same { .Off } else { .Plain }, .StartOver)
+            v.space()
+            if !s.asking && !passed && s.solution.is_none() { push_button(mut v, look, "solution", "Show the solution", .Quiet, .AskSolution) }
+        }
+        if s.asking {
+            v.row("asking", ui.Box { gap: 10.0, align: .Center }) { mut v =>
+                let one = advance(mut v, 13.5)
+                narrow_words(mut v, "why", "If you look, this exercise counts as solved with help.", fitting(w - 280.0, one), 13.5, 20.0, FACE_TEXT, look.soft)
+                v.space()
+                push_button(mut v, look, "show", "Show it", .Plain, .ShowSolution)
+                push_button(mut v, look, "keep", "Keep trying", .Plain, .KeepTrying)
+            }
+        }
+    }
+}
+
+/// The compiler's report, which counts on every character being as wide as the others.
+priv fn draw_report(mut v: ui.View<Msg>, text: str, w: f32, color: ui.Color) {
+    let one = advance(mut v, 13.0)
+    let rows = rows_of(text.trim_end(), fitting(w, one))
+    let style = v.style(ui.Style { skip_text_measure: true, ..styled(13.0, FACE_CODE, color) })
+    v.col("lines", ui.Box {}) { mut v =>
+        for i in 0..rows.len() { v.text_box("l$i", text[rows[i].start..rows[i].end], .Fixed(w), .Fixed(20.0), style) }
+    }
+}

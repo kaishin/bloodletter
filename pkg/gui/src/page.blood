@@ -1,0 +1,276 @@
+namespace bloodletter.gui
+
+// Draws the blocks of `prose.blood`, and code.
+
+priv const CODE_SIZE: f32 = 14.0
+priv const CODE_LINE: f32 = 22.0
+/// The room for line numbers.
+priv const GUTTER: f32 = 44.0
+priv const EDITOR_PAD: f32 = 14.0
+
+/// One line of marked text. `one` is the width of a character.
+priv fn draw_line(mut v: ui.View<Msg>, look: Look, ix: u64, line: Vec<Seg>, size: f32, high: f32, one: f32, soft: bool) {
+    v.row_ix(ix, ui.Box { h: .Fixed(high) }) { mut v =>
+        for i in 0..line.len() {
+            let s = line[i]
+            let face = match s.tone { .Code => FACE_CODE, .Strong => FACE_BOLD, .Em => FACE_ITALIC, _ => FACE_TEXT }
+            let color = match s.tone { .Link => look.blood, .Soft => look.soft, _ => if soft { look.soft } else { look.ink } }
+            let style = v.style(ui.Style {
+                skip_text_measure: true
+                hover_color: if s.to.is_some() { .Some(look.ink) } else { .None }
+                ..styled(size, face, color)
+            })
+            let wide = columns(s.text).to_f32() * one
+            if s.tone is .Code {
+                v.stack("t$i", ui.Box { w: .Fixed(wide) }) { mut v =>
+                    v.rect("under", ui.Box { h: .Fixed(high - 3.0), style: v.style(ui.Style { bg: .Some(look.mark) }) })
+                    v.text_box("code", s.text, .Fixed(wide), .Fixed(high - 3.0), style)
+                }
+                continue
+            }
+            v.text_box("t$i", s.text, .Fixed(wide), .Fixed(high - 3.0), style)
+            if s.to is .Some(to) { v.on_click(.Go { to: to.clone() }) }
+        }
+    }
+}
+
+/// Marked text over as many lines as it needs.
+priv fn draw_segs(mut v: ui.View<Msg>, look: Look, key: str, segs: Vec<Seg>, w: f32, size: f32, soft: bool) {
+    let one = advance(mut v, size)
+    let high = std.f32.round(size * 1.65)
+    let lines = wrap(segs, fitting(w, one))
+    v.col(key, ui.Box { w: .Fixed(w) }) { mut v => for i in 0..lines.len() { draw_line(mut v, look, i, lines[i], size, high, one, soft) } }
+}
+
+/// Blocks under each other, `w` points wide.
+pub fn draw_blocks(mut v: ui.View<Msg>, look: Look, blocks: Vec<Block>, w: f32, size: f32) {
+    for i in 0..blocks.len() {
+        let b = blocks[i]
+        let key = if b.id.is_empty() { "b$i" } else { "at-${b.id}" }
+        let list = !b.marker.is_empty() && i > 0 && !blocks[i - 1].marker.is_empty()
+        let above: f32 = if i == 0 { 0.0 } else {
+            match b.kind { .Heading { level } => if level == 1 { 14.0 } else { 26.0 }, .Rule => 26.0, .Call => 22.0, _ => if list { 5.0 } else { 13.0 } }
+        }
+        v.col(key, ui.Box { w: .Fixed(w), pad: ui.Insets { left: 0.0, top: above, right: 0.0, bottom: 0.0, specified: true } }) { mut v =>
+            let indent = b.depth.to_f32() * 22.0
+            match b.kind {
+                .Heading { level } => headline(mut v, look, "h", plain(b.segs), if level == 1 { 30.0 } else if level == 2 { 20.0 } else { 17.0 }, w)
+                .Rule => hairline(mut v, look, "r")
+                .Para => if b.quoted {
+                    let box = v.style(ui.Style { bg: .Some(look.panel), border_w: 1.0, border: .Some(look.line), pad: ui.Insets.xy(15.0, 11.0) })
+                    v.col("quote", ui.Box { style: box }) { mut v => draw_segs(mut v, look, "p", b.segs, w - 30.0, size - 1.0, true) }
+                } else {
+                    v.row("item", ui.Box {}) { mut v =>
+                        if indent > 0.0 { v.text_box("mark", b.marker, .Fixed(indent), .Fixed(std.f32.round(size * 1.65) - 3.0), v.style(ui.Style { ..styled(size, FACE_TEXT, look.soft) })) }
+                        draw_segs(mut v, look, "p", b.segs, w - indent, size, false)
+                    }
+                }
+                .Call => {
+                    let one = advance(mut v, size)
+                    draw_code(mut v, look, "call", b.text, fitting(w, one), size, std.f32.round(size * 1.6))
+                }
+                .Code => draw_example(mut v, look, "code", b.text, w)
+                .Table => draw_table(mut v, look, b.cells, w, size - 1.5)
+            }
+        }
+    }
+}
+
+priv fn draw_table(mut v: ui.View<Msg>, look: Look, cells: Vec<Vec<Vec<Seg>>>, w: f32, size: f32) {
+    let one = advance(mut v, size)
+    let widths = table_widths(cells, fitting(w, one))
+    v.col("table", ui.Box {}) { mut v =>
+        for r in 0..cells.len() {
+            v.row_at("row", r, ui.Box { gap: 2.0 * one, pad: ui.Insets.xy(0.0, 7.0) }) { mut v =>
+                for c in 0..cells[r].len() {
+                    draw_segs(mut v, look, "c$c", cells[r][c], widths[c].to_f32() * one, size, r == 0)
+                }
+            }
+            hairline(mut v, look, "line$r")
+        }
+    }
+}
+
+/// Code in a frame, with a button that copies it.
+pub fn draw_example(mut v: ui.View<Msg>, look: Look, key: str, text: str, w: f32) {
+    let one = advance(mut v, 13.0)
+    let frame = v.style(ui.Style { bg: .Some(look.panel), border_w: 1.0, border: .Some(look.line) })
+    v.stack(key, ui.Box { w: .Fixed(w), style: frame }) { mut v =>
+        v.col("text", ui.Box { pad: ui.Insets.xy(16.0, 14.0) }) { mut v => draw_code(mut v, look, "code", text, fitting(w - 32.0, one), 13.0, 21.0) }
+        v.row("tools", ui.Box { justify: .End, pad: ui.Insets.all(5.0) }) { mut v =>
+            let style = v.style(ui.Style {
+                pad: ui.Insets.xy(7.0, 3.0), bg: .Some(look.panel), hover_bg: .Some(look.sunk), pressed_bg: .Some(look.wash), hover_color: .Some(look.ink)
+                ..styled(11.5, FACE_TEXT, look.quiet)
+            })
+            v.button_styled("copy", "Copy", style, .CopyText { text: text.clone() })
+        }
+    }
+}
+
+priv fn draw_code(mut v: ui.View<Msg>, look: Look, key: str, text: str, cols: u64, size: f32, high: f32) {
+    let one = advance(mut v, size)
+    let spans = colours(text)
+    let rows = rows_of(text, cols)
+    v.col(key, ui.Box {}) { mut v => for i in 0..rows.len() { draw_row(mut v, look, i, text, rows[i], spans, size, high, one) } }
+}
+
+/// The kinds of words in Blood code, as spans of the whole text.
+pub fn colours(text: str) -> Vec<syntax.Span> {
+    let lexer = syntax.start("blood")
+    let out: Vec<syntax.Span> = []
+    let start: u64 = 0
+    for line in text.split("\n") {
+        let spans: Vec<syntax.Span> = []
+        syntax.lex_line(mut lexer, line, mut spans)
+        for s in spans { if s.end > s.start { out.push(syntax.Span { start: start + s.start, end: start + s.end, tone: s.tone }) } }
+        start += line.len() + 1
+    }
+    out
+}
+
+/// One row of code, in pieces of one colour.
+priv fn draw_row(mut v: ui.View<Msg>, look: Look, ix: u64, text: str, row: Row, spans: Vec<syntax.Span>, size: f32, high: f32, one: f32) {
+    v.row_at("code", ix, ui.Box { h: .Fixed(high) }) { mut v =>
+        let at = row.start
+        let n: u64 = 0
+        for s in spans {
+            if s.end <= row.start || s.start >= row.end { continue }
+            let from = std.num.max(s.start, row.start)
+            let to = std.num.min(s.end, row.end)
+            if from > at { draw_piece(mut v, mut n, text[at..from], look.ink, size, high, one) }
+            let color = match s.tone {
+                .Keyword => look.blood
+                .Type => look.kind
+                .StringLit | .Number => look.text
+                .Comment | .Punctuation | .Operator => look.quiet
+                _ => look.ink
+            }
+            draw_piece(mut v, mut n, text[from..to], color, size, high, one)
+            at = to
+        }
+        if at < row.end { draw_piece(mut v, mut n, text[at..row.end], look.ink, size, high, one) }
+    }
+}
+
+priv fn draw_piece(mut v: ui.View<Msg>, mut n: u64, text: str, color: ui.Color, size: f32, high: f32, one: f32) {
+    let style = v.style(ui.Style { skip_text_measure: true, ..styled(size, FACE_CODE, color) })
+    v.text_box("s$n", text, .Fixed(columns(text).to_f32() * one), .Fixed(high), style)
+    n += 1
+}
+
+/// How many characters fit in an editor that is `w` points wide.
+priv fn editor_cols(w: f32, one: f32) -> u64 { std.num.max(fitting(w - GUTTER - 18.0, one), 10) }
+
+/// The editor, as high as its text or at least `min_h`. It scrolls in what is around it.
+pub fn draw_editor(mut v: ui.View<Msg>, look: Look, e: Editor, w: f32, min_h: f32, focused: bool, dragging: bool, mac: bool) {
+    let one = advance(mut v, CODE_SIZE)
+    let cols = editor_cols(w, one)
+    let rows = rows_of(e.text, cols)
+    let spans = colours(e.text)
+    let (from, to) = e.selection()
+    let here = row_at(rows, e.caret)
+    let box = v.style(ui.Style { bg: .Some(look.panel), pad: ui.Insets.xy(0.0, EDITOR_PAD) })
+    v.col("editor", ui.Box { min_h, style: box }) { mut v =>
+        for i in 0..rows.len() {
+            let row = rows[i]
+            v.stack_at("row", i, ui.Box { h: .Fixed(CODE_LINE) }) { mut v =>
+                if i == here && focused && from == to && !e.read_only { v.rect("here", ui.Box { h: .Fill, style: v.style(ui.Style { bg: .Some(look.sunk) }) }) }
+                if from != to && from <= row.end && to > row.start {
+                    let a = width(e.text, row.start, std.num.max(from, row.start))
+                    let b = width(e.text, row.start, std.num.min(to, row.end))
+                    // A selected line break shows as half a character.
+                    let more: f32 = if to > row.end { 0.5 } else { 0.0 }
+                    v.row("marked", ui.Box { h: .Fill }) { mut v =>
+                        v.spacer("to", .Fixed(GUTTER + a.to_f32() * one), .Fill)
+                        v.rect("mark", ui.Box { w: .Fixed(((b - a).to_f32() + more) * one), h: .Fill, style: v.style(ui.Style { bg: .Some(look.select) }) })
+                    }
+                }
+                v.row("text", ui.Box { h: .Fill }) { mut v =>
+                    let number = v.style(ui.Style { text_align: .Some(.Right), skip_text_measure: true, ..styled(12.0, FACE_CODE, if i == here && focused { look.soft } else { look.quiet.with_alpha(0.6) }) })
+                    v.text_box("n", if row.first { "${row.line + 1}" } else { " " }, .Fixed(GUTTER - 16.0), .Fixed(CODE_LINE), number)
+                    v.spacer("gap", .Fixed(16.0), .Fill)
+                    draw_row(mut v, look, i, e.text, row, spans, CODE_SIZE, CODE_LINE, one)
+                }
+                if i == here && focused {
+                    v.row("caret", ui.Box { h: .Fill, pad: ui.Insets.xy(0.0, 2.0) }) { mut v =>
+                        v.spacer("to", .Fixed(GUTTER + width(e.text, row.start, e.caret).to_f32() * one - 2.0), .Fill)
+                        v.rect("bar", ui.Box { w: .Fixed(2.0), h: .Fill, style: v.style(ui.Style { bg: .Some(look.blood) }) })
+                    }
+                }
+            }
+        }
+    }
+    v.on_input { move ev => editor_input(ev, e.text, rows, cols, one, dragging, mac) }
+    v.describe(0, if e.read_only { "Code, read only" } else { "Your code" })
+}
+
+/// How far down in the editor the caret is.
+pub fn caret_y(s: State) -> f32 {
+    let e = s.shown()
+    EDITOR_PAD + row_at(rows_of(e.text, s.cols), e.caret).to_f32() * CODE_LINE
+}
+
+/// What a key or a click means to the editor.
+priv fn editor_input(ev: ui.InputEvent, text: str, rows: Vec<Row>, cols: u64, one: f32, dragging: bool, mac: bool) -> ui.Reply<Msg> {
+    let m = ev.mods
+    match ev.kind {
+        .Down { button: .Left, clicks } => .Send(.Press { at: pointed(ev, text, rows, one), extend: m.shift, word: clicks == 2, cols })
+        .Move => if dragging { .Send(.Drag { at: pointed(ev, text, rows, one), cols }) } else { .Pass }
+        .Up { .. } | .Cancel => .Send(.Release)
+        .Focus => .Send(.EditorFocus { on: true })
+        .Blur => .Send(.EditorFocus { on: false })
+        .Text { text: typed } => .Send(.Type { edit: .Insert { text: typed.clone() }, cols })
+        .Key { key, .. } => editor_key(key, m, cols, mac)
+        _ => .Pass
+    }
+}
+
+priv fn pointed(ev: ui.InputEvent, text: str, rows: Vec<Row>, one: f32) -> u64 {
+    let down = std.num.max(ev.y - EDITOR_PAD, 0.0)
+    let row = std.num.min((down / CODE_LINE).to_u64(), rows.len() - 1)
+    position(text, rows[row], (std.num.max(ev.x - GUTTER, 0.0) / one + 0.5).to_u64())
+}
+
+/// `m.cmd` is Cmd on macOS and Ctrl elsewhere, and `m.ctrl` is Ctrl on macOS and the Windows key elsewhere.
+priv fn editor_key(key: ui.KeyIn, m: ui.Mods, cols: u64, mac: bool) -> ui.Reply<Msg> {
+    let extend = m.shift
+    // The keys that move by words, to the ends of a line and to the ends of the text.
+    let word = if mac { m.opt } else { m.cmd }
+    let line = mac && m.cmd
+    let edit = match key {
+        .Left => Edit.Go { to: if line { .LineStart } else if word { .WordLeft } else { .Left }, extend }
+        .Right => Edit.Go { to: if line { .LineEnd } else if word { .WordRight } else { .Right }, extend }
+        .Up => Edit.Go { to: if line { .Top } else { .Up }, extend }
+        .Down => Edit.Go { to: if line { .Bottom } else { .Down }, extend }
+        .Home => Edit.Go { to: if m.cmd { .Top } else { .LineStart }, extend }
+        .End => Edit.Go { to: if m.cmd { .Bottom } else { .LineEnd }, extend }
+        .Backspace => if line { Edit.BackLine } else if word { Edit.BackWord } else { Edit.Back }
+        .Delete => Edit.Delete
+        .Space => if m.cmd || m.ctrl { return .Pass } else { Edit.Insert { text: " " } }
+        .Enter => if m.cmd { return .Send(.Check) } else { Edit.NewLine }
+        .Tab => if m.shift { Edit.Outdent } else { Edit.Indent }
+        .Char { ch } => {
+            let low = if ch >= 'A' && ch <= 'Z' { ch + 32 } else { ch }
+            if m.cmd {
+                match low {
+                    'a' => Edit.SelectAll
+                    'c' => return .Send(.Copy { cut: false, cols })
+                    'x' => return .Send(.Copy { cut: true, cols })
+                    'v' => return .Send(.Paste { cols })
+                    'z' => if m.shift { Edit.Redo } else { Edit.Undo }
+                    'y' => if mac { return .Pass } else { Edit.Redo }
+                    '/' => Edit.Comment
+                    _ => return .Pass
+                }
+            } else if mac && m.ctrl {
+                match low {
+                    'a' => Edit.Go { to: .LineStart, extend }
+                    'e' => Edit.Go { to: .LineEnd, extend }
+                    _ => return .Pass
+                }
+            } else { return .Pass }
+        }
+        _ => return .Pass
+    }
+    .Send(.Type { edit: move edit, cols })
+}

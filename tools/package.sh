@@ -17,15 +17,7 @@ toolchain=$HOME/.blood/toolchains/v$blood_version
 
 # Everything that the program needs beside it, into the folder $1.
 beside() {
-	mkdir -p "$1/std-store"
-	cp "$toolchain/blood" "$1/"
-	cp "$toolchain/std-store/sysroot.k2" "$1/std-store/"
-	# `proofs` would more than double the download. Blood makes them itself the first time, and the app
-	# sees to that while the learner reads. `std-archive` is for building programs.
-	(cd "$toolchain/std-store" && find k2-std -type f ! -path '*/proofs/*' ! -path '*/std-archive/*') | while read -r file; do
-		mkdir -p "$1/std-store/$(dirname "$file")"
-		cp "$toolchain/std-store/$file" "$1/std-store/$file"
-	done
+	tools/compiler-beside.sh "$1"
 	# The page has its own compiler only on the website.
 	cp -R web/dist "$1/pages"
 	rm -f "$1/pages/assets/"*.zst "$1/pages/offline.js"

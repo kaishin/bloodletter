@@ -1,0 +1,211 @@
+namespace bloodletter.gui
+
+// These use the window as a learner does, with clicks and keys, but without a screen.
+
+struct Desk {
+    s: State
+    scene: ui.Scene<Msg>
+    now: u64 = 0
+}
+
+priv fn desk(place: Place, w: f32 = 1380.0) -> Desk {
+    let entry = Entry { call: "text.x", symbol: "std.text.x", about: "Says something.", example: "let a = 1\nlet b = 2", usage: "text.x()", fails: [], needs: [] }
+    let entries: Vec<Entry> = [Entry { symbol: "std.text.x$i", ..entry.clone() } for i in 0..20u64]
+    let library: Vec<LibraryPage> = [LibraryPage { id: "std-text", name: "Text", lessons: ["functions"], about: "About `text`.", given: "", provide: "", native: false, entries: move entries }]
+    let s = State.new(bloodletter.study.course(bloodletter.core.Progress.new(), [], 100), Manual { version: "0", topics: [], library: move library }, std.Map.new())
+    s.update(.Go { to: place.clone() })
+    let d = Desk { s: move s, scene: ui.Scene.open<Msg>(4096, w, 880.0) }
+    d.show()
+    d
+}
+
+priv fn paint(s: State, mut v: ui.View<Msg>) { draw(s, mut v) }
+
+priv fn react(mut s: State, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> {
+    s.update(move msg)
+    cmds
+}
+
+priv fn Desk.draw(mut d: Desk) {
+    let shell = ui.FakeShell {}
+    let _ = d.scene.step_with(d.s, mut shell, ui.OutlineText {}, paint)
+}
+
+/// Draws, and does what the program does after drawing, until nothing moves any more.
+priv fn Desk.show(mut d: Desk) {
+    for _ in 0..2u64 {
+        d.scene.invalidate()
+        d.draw()
+        let _ = settle(mut d.s, mut d.scene)
+        for _ in 0..12u64 {
+            d.now += 100_000_000
+            d.scene.input_with(mut d.s, .Tick { now_ns: d.now }, paint, react)
+            d.draw()
+        }
+    }
+}
+
+priv fn Desk.put(mut d: Desk, move ev: ui.Input) {
+    d.scene.input_with(mut d.s, ev, paint, react)
+    d.draw()
+}
+
+priv fn Desk.key(mut d: Desk, key: ui.KeyIn, mods: ui.Mods = ui.Mods {}) {
+    d.put(.Key { key, mods })
+    d.show()
+}
+
+priv fn Desk.type(mut d: Desk, text: str) {
+    d.put(.Commit { text: text.clone() })
+    d.show()
+}
+
+priv fn Desk.click(mut d: Desk, x: f32, y: f32) {
+    d.put(.Move { x, y })
+    d.put(.Down { x, y })
+    d.put(.Up { x, y })
+    d.show()
+}
+
+priv fn Desk.where_is(d: Desk, id: ui.Id) -> ui.Rect {
+    let found = d.scene.rect_of(id)
+    assert found.is_some()
+    found ?? ui.Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }
+}
+
+/// Clicks in the middle of `id`.
+priv fn Desk.click_on(mut d: Desk, id: ui.Id) {
+    let r = d.where_is(id)
+    d.click(r.x + r.w / 2.0, r.y + r.h / 2.0)
+}
+
+priv fn bench() -> ui.Id { ui.key("root").child("learn").child("bench") }
+
+test "clicking in the editor puts the caret there, and typing goes in" {
+    let d = desk(.Learn { concept: "functions" })
+    d.s.editor = Editor.new("one\ntwo\nthree")
+    d.show()
+    let r = d.where_is(editor_scroll(d.s).child("editor"))
+    d.click(r.x + GUTTER + 1.0, r.y + EDITOR_PAD + CODE_LINE * 1.5)
+    assert d.s.focused
+    assert d.s.editor.caret == 4
+    d.type("x")
+    d.key(.Enter)
+    d.key(.Backspace)
+    d.key(.Space)
+    assert d.s.editor.text == "one\nx two\nthree"
+    d.key(.Char { ch: 'z' }, ui.Mods { cmd: true })
+    assert d.s.editor.text != "one\nx two\nthree"
+}
+
+test "dragging selects" {
+    let d = desk(.Learn { concept: "functions" })
+    d.s.editor = Editor.new("one\ntwo\nthree")
+    d.show()
+    let r = d.where_is(editor_scroll(d.s).child("editor"))
+    let x = r.x + GUTTER + 1.0
+    let y = r.y + EDITOR_PAD + CODE_LINE / 2.0
+    d.put(.Move { x, y })
+    d.put(.Down { x, y })
+    d.put(.Move { x, y: y + CODE_LINE })
+    d.put(.Up { x, y: y + CODE_LINE })
+    assert d.s.editor.selected() == "one\n"
+    d.put(.Move { x, y })
+    assert d.s.editor.selected() == "one\n"
+}
+
+test "Cmd Enter and the button check the answer" {
+    let d = desk(.Learn { concept: "functions" })
+    d.click_on(bench().child("result").child("actions").child("check"))
+    assert d.s.checking.is_some()
+    d.s.take_verdict("failed", "x")
+    d.click_on(editor_scroll(d.s).child("editor"))
+    assert d.s.checking.is_none()
+    d.key(.Enter, ui.Mods { cmd: true })
+    assert d.s.checking.is_some()
+}
+
+test "the editor scrolls so that the caret stays in view" {
+    let d = desk(.Learn { concept: "functions" })
+    d.s.editor = Editor.new("line\n".repeat(100))
+    d.show()
+    let area = editor_scroll(d.s)
+    d.click_on(bench().child("tabs").child("code"))
+    let r = d.where_is(area)
+    d.click(r.x + 100.0, r.y + 60.0)
+    assert d.scene.scroll_of(area) == 0.0
+    d.s.mac = true
+    d.show()
+    d.key(.Down, ui.Mods { cmd: true })
+    let down = d.scene.scroll_of(area)
+    assert down > 1000.0
+    d.key(.Up, ui.Mods { cmd: true })
+    assert d.scene.scroll_of(area) == 0.0
+}
+
+test "a link to a part of a page scrolls to it" {
+    let d = desk(.Manual { page: "std-text", part: "std.text.x9" })
+    let r = d.where_is(manual_part("std-text", "std.text.x9"))
+    assert r.y > 40.0 && r.y < 160.0
+}
+
+test "the search field narrows the list" {
+    let d = desk(.Manual { page: "", part: "" })
+    d.click_on(ui.key("root").child("manual").child("side").child("search").child("words"))
+    d.type("text.x7")
+    assert d.s.words == "text.x7"
+}
+
+test "a narrow window folds the list of lessons away, and shows it on demand" {
+    let d = desk(.Learn { concept: "functions" }, 1000.0)
+    let list = ui.key("root").child("learn").child("lessons")
+    assert d.scene.rect_of(list).is_none()
+    d.click_on(ui.key("root").child("learn").child("lesson-functions").child("text").child("list"))
+    assert d.scene.rect_of(list).is_some()
+    d.click_on(list.child("all").child("c-basics").child("numbers"))
+    assert d.s.concept == "numbers"
+    assert d.scene.rect_of(list).is_none()
+}
+
+test "asking for the solution needs a second click" {
+    let d = desk(.Learn { concept: "functions" })
+    let result = bench().child("result")
+    d.click_on(result.child("actions").child("solution"))
+    assert !d.s.asks.any { a => a is .Record { .. } }
+    d.click_on(result.child("asking").child("show"))
+    assert d.s.asks.any { a => a is .Record { kind, .. } && kind == "gave-up" }
+}
+
+test "every page fits in what the window has room for" {
+    for place in [Place.Home, Place.About, Place.Manual { page: "", part: "" }, Place.Manual { page: "lessons-ownership", part: "" }, Place.Learn { concept: "borrowing" }] {
+        let d = desk(place)
+        assert d.scene.node_count() > 50 && d.scene.node_count() < 4096
+    }
+}
+
+test "nothing lies under the window's buttons on macOS" {
+    let d = desk(.Learn { concept: "functions" })
+    let header = ui.key("root").child("header")
+    assert d.where_is(header).y == 0.0
+    d.s.mac = true
+    d.show()
+    assert d.where_is(header).y == 28.0
+}
+
+test "Ctrl moves by words and to the ends outside of macOS" {
+    let d = desk(.Learn { concept: "functions" })
+    d.s.editor = Editor.new("one two\nthree")
+    d.show()
+    let r = d.where_is(editor_scroll(d.s).child("editor"))
+    d.click(r.x + GUTTER + 1.0, r.y + EDITOR_PAD + 1.0)
+    let ctrl = ui.Mods { cmd: true }
+    d.key(.Right, ctrl)
+    let word = d.s.editor.caret
+    assert word > 0 && word < 7
+    d.key(.End, ctrl)
+    assert d.s.editor.caret == 13
+    d.key(.Backspace, ctrl)
+    assert d.s.editor.text == "one two\n"
+    d.key(.Home, ctrl)
+    assert d.s.editor.caret == 0
+}

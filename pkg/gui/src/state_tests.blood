@@ -1,0 +1,65 @@
+namespace bloodletter.gui
+
+priv fn empty_manual() -> Manual { Manual { version: "0.0.0", topics: [], library: [] } }
+
+priv fn started(progress: bloodletter.core.Progress) -> State {
+    State.new(bloodletter.study.course(progress, [], 100), empty_manual(), std.Map.new())
+}
+
+test "someone new sees the home page, and everyone else their next lesson" {
+    let s = started(bloodletter.core.Progress.new())
+    assert s.place == Place.Home
+    let p = bloodletter.core.Progress.new()
+    p.record("functions", "functions-1", .Solved { hinted: false }, 100, "0")
+    assert started(p).place is .Learn { .. }
+}
+
+test "an answer is kept when the learner leaves, and is there when they come back" {
+    let s = started(bloodletter.core.Progress.new())
+    s.update(.Go { to: .Learn { concept: "functions" } })
+    let first = s.exercise.clone()
+    s.update(.Type { edit: .Insert { text: "// mine\n" }, cols: 80 })
+    s.update(.Go { to: .Learn { concept: "numbers" } })
+    assert s.exercise != first
+    assert s.asks.any { a => a is .Keep { name, .. } && name == "draft.$first" }
+    s.update(.Go { to: .Learn { concept: "functions" } })
+    assert s.editor.text.starts_with("// mine\n")
+    s.update(.StartOver)
+    s.update(.Tick)
+    assert s.notes.len() == 0
+}
+
+test "a pass is recorded for the exercise that was checked, even after moving on" {
+    let s = started(bloodletter.core.Progress.new())
+    s.update(.Go { to: .Learn { concept: "functions" } })
+    let first = s.exercise.clone()
+    s.update(.Check)
+    s.update(.Check)
+    assert s.asks.count { a => a is .Check { .. } } == 1
+    s.update(.Go { to: .Learn { concept: "numbers" } })
+    s.take_verdict("passed", "")
+    assert s.verdict.is_none()
+    assert s.asks.any { a => a is .Record { kind, concept, exercise } && kind == "solved" && concept == "functions" && exercise == first }
+}
+
+test "the tests can't be changed" {
+    let s = started(bloodletter.core.Progress.new())
+    s.update(.Go { to: .Learn { concept: "functions" } })
+    let before = s.tests.text.clone()
+    s.update(.Show { tab: .Tests })
+    s.update(.Type { edit: .Insert { text: "x" }, cols: 80 })
+    assert s.tests.text == before
+    assert !s.unsaved
+}
+
+test "the search finds functions by name first" {
+    let s = started(bloodletter.core.Progress.new())
+    let found = search(s.groups, "OVERFLOW")
+    assert found.len() > 0 && found[0].parts.len() > 0
+    assert search(s.groups, "no such words at all").is_empty()
+    assert search(s.groups, " ").all { f => f.parts.is_empty() }
+}
+
+test "every compiler error that a lesson names is explained" {
+    for c in bloodletter.lessons.concepts() { for name in c.errors { assert error_meaning(name) != "" } }
+}
