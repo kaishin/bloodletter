@@ -61,7 +61,7 @@ A **pack** holds the concepts and exercises for one language or library, where i
 
 The manual has three parts. The pages about the language are made of the lessons. The pages about the standard library are ours, for learners, with signatures from the pinned toolchain and examples that it runs. Blood's own guides come last, unchanged, because they are written for people and AI agents who know the language. The tutor reads those.
 
-The native app looks like a desktop app, not like a website. A sidebar is always there, with the search, the lessons and the manual. The lessons are not in its manual a second time, because the same search finds them. The settings, the shortcuts and what the app is about have a window of their own, which opens from the bottom of the sidebar. No controls lie in the title bar.
+The native app looks like a desktop app, not like a website. A sidebar is always there, with the search, the lessons and the manual. The lessons are not in its manual a second time, because the same search finds them. The settings, the shortcuts and what the app is about have a window of their own, which opens from the bottom of the sidebar. Buttons are pills. No controls lie in the title bar.
 
 The Blood pack takes its facts from the pinned toolchain: `blood guide TOPIC --json`, `share/skill/std.sig`, `share/skill/pkg.sig`, `share/skill/references/errors.md`, and for changes `share/migrations/UPGRADE.md` and `share/migrations/api-diff.txt`.
 

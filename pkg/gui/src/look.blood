@@ -97,7 +97,7 @@ priv fn push_button(mut v: ui.View<Msg>, look: Look, key: str, label: str, kind:
     let main = kind is .Main
     let text = if main { std.text.upper(label) } else { label.clone() }
     let style = v.style(ui.Style {
-        pad: ui.Insets.xy(14.0, 8.0)
+        corners: .Capsule, pad: ui.Insets.xy(18.0, 8.0)
         font: ui.Font.sized(13.5, if main { FACE_BOLD } else { FACE_MEDIUM })
         color: .Some(if main { look.on_stamp } else if kind is .Plain { look.ink } else { look.soft })
         bg: .Some(if main { look.stamp } else { ui.Color.clear() })

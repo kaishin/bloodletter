@@ -36,12 +36,12 @@ priv fn draw_general(mut v: ui.View<Msg>, look: Look, s: State, w: f32) {
     let room = w - 40.0 - 148.0 - 40.0
     v.col("general", ui.Box { gap: 26.0, pad: ui.Insets.xy(40.0, 34.0) }) { mut v =>
         setting(mut v, look, "theme", "Theme") { mut v =>
-            let frame = v.style(ui.Style { bg: .Some(look.sunk), radius: 7.0, pad: ui.Insets.all(2.0) })
+            let frame = v.style(ui.Style { bg: .Some(look.sunk), corners: .Capsule, pad: ui.Insets.all(2.0) })
             v.row("choice", ui.Box { w: .Hug, style: frame }) { mut v =>
                 for t in [Theme.System, Theme.Light, Theme.Dark] {
                     let on = s.theme == t
                     let style = v.style(ui.Style {
-                        radius: 5.0, pad: ui.Insets.xy(16.0, 5.0), bg: .Some(if on { look.stamp } else { ui.Color.clear() }), hover_bg: .Some(if on { look.stamp } else { look.line })
+                        corners: .Capsule, pad: ui.Insets.xy(16.0, 5.0), bg: .Some(if on { look.stamp } else { ui.Color.clear() }), hover_bg: .Some(if on { look.stamp } else { look.line })
                         ..styled(13.0, FACE_MEDIUM, if on { look.on_stamp } else { look.ink })
                     })
                     let name = match t { .System => "System", .Light => "Light", .Dark => "Dark" }
