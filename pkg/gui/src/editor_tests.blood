@@ -60,6 +60,41 @@ test "a long line takes several rows, and up and down keep the column" {
     assert e.caret == 15
 }
 
+priv fn shown(text: str, cols: u64) -> Vec<str> { [text[r.start..r.end].clone() for r in rows_of(text, cols)] }
+
+test "a long line splits between words, and only a longer word is cut" {
+    assert shown("stays as it was", 7) == ["stays ", "as it ", "was"]
+    assert shown("stays as it was", 8) == ["stays as ", "it was"]
+    assert shown("    abcdefgh", 8) == ["    abcd", "efgh"]
+    assert shown("é→é ab", 4) == ["é→é ", "ab"]
+    assert shown("ab      c", 3) == ["ab  ", "    ", "c"]
+}
+
+test "the rows of a text leave nothing out" {
+    let text = "fn a(b: str) -> str {\n    let some = other.thing(b)   \n\n  // é → words  that go on\n}\n"
+    for cols in 1..30u64 {
+        let rows = rows_of(text, cols)
+        assert rows[0].start == 0 && rows[rows.len() - 1].end == text.len()
+        for i in 0..rows.len() {
+            assert width(text, rows[i].start, rows[i].end) <= cols + 1
+            if i > 0 { assert rows[i].start == if rows[i].first { rows[i - 1].end + 1 } else { rows[i - 1].end } }
+        }
+    }
+}
+
+test "up, down and a click past the end stay on the row of a split line" {
+    let text = "abc defghijk\nxy"
+    let rows = rows_of(text, 8)
+    assert rows.len() == 3
+    assert row_at(rows, position(text, rows[0], 7)) == 0
+    let e = Editor.new(text)
+    e.apply(.Put { at: 11, extend: false }, 8)
+    e.apply(.Go { to: .Up, extend: false }, 8)
+    assert e.caret == 3
+    e.apply(.Go { to: .Down, extend: false }, 8)
+    assert e.caret == 11
+}
+
 test "indent, outdent and comment work on every selected line" {
     let e = Editor.new("a\n  b\n\nc")
     e.apply(.SelectAll, 80)

@@ -94,9 +94,16 @@ priv fn draw_table(mut v: ui.View<Msg>, look: Look, cells: Vec<Vec<Vec<Seg>>>, w
 /// Code in a frame, with a button that copies it.
 pub fn draw_example(mut v: ui.View<Msg>, look: Look, key: str, text: str, w: f32) {
     let one = advance(mut v, 13.0)
+    let cols = fitting(w - 32.0, one)
+    let head = rows_of(text, cols)[0]
+    // The code starts under the button if its first row is too long to stay beside it.
+    let button = v.measure_text("Copy", ui.Font.sized(11.5, FACE_TEXT)) + 2.0 * 7.0 + 5.0
+    let beside = 16.0 + width(text, head.start, head.end).to_f32() * one + 8.0 <= w - button
     let frame = v.style(ui.Style { bg: .Some(look.panel), border_w: 1.0, border: .Some(look.line) })
     v.stack(key, ui.Box { w: .Fixed(w), style: frame }) { mut v =>
-        v.col("text", ui.Box { pad: ui.Insets.xy(16.0, 14.0) }) { mut v => draw_code(mut v, look, "code", text, fitting(w - 32.0, one), 13.0, 21.0) }
+        v.col("text", ui.Box { pad: ui.Insets { left: 16.0, top: if beside { 14.0 } else { 30.0 }, right: 16.0, bottom: 14.0, specified: true } }) { mut v =>
+            draw_code(mut v, look, "code", text, cols, 13.0, 21.0)
+        }
         v.row("tools", ui.Box { justify: .End, pad: ui.Insets.all(5.0) }) { mut v =>
             let style = v.style(ui.Style { corners: .Capsule,
                 pad: ui.Insets.xy(7.0, 3.0), bg: .Some(look.panel), hover_bg: .Some(look.sunk), pressed_bg: .Some(look.wash), hover_color: .Some(look.ink)

@@ -64,7 +64,8 @@ pub fn Editor.selected(e: Editor) -> str {
     e.text[from..to].clone()
 }
 
-/// Splits `text` into rows of at most `cols` characters.
+/// Splits `text` into rows of at most `cols` characters, between words where that is possible. The space
+/// after a word stays on its row, even if it is one character more.
 pub fn rows_of(text: str, cols: u64) -> Vec<Row> {
     let wide = std.num.max(cols, 1)
     let out: Vec<Row> = []
@@ -72,25 +73,35 @@ pub fn rows_of(text: str, cols: u64) -> Vec<Row> {
     let start: u64 = 0
     let used: u64 = 0
     let first = true
+    // Where the last word of this row starts. An indent alone is no place to split.
+    let word: u64 = 0
+    let inked = false
     let at: u64 = 0
     while at < text.len() {
-        if text.byte(at) == '\n' {
+        let c = text.byte(at)
+        if c == '\n' {
             out.push(Row { line, start, end: at, first })
             line += 1
             at += 1
             start = at
+            word = at
             used = 0
             first = true
+            inked = false
             continue
         }
-        if used == wide {
-            out.push(Row { line, start, end: at, first })
-            start = at
-            used = 0
+        if used > wide || (used == wide && c != ' ') {
+            let end = if word > start { word } else { at }
+            out.push(Row { line, start, end, first })
+            start = end
+            word = end
+            used = width(text, end, at)
             first = false
+            inked = at > end
         }
         at = after(text, at)
         used += 1
+        if c != ' ' { inked = true } else if inked { word = at }
     }
     out.push(Row { line, start, end: text.len(), first })
     out
@@ -110,7 +121,8 @@ pub fn width(text: str, from: u64, to: u64) -> u64 {
     n
 }
 
-/// The position `col` characters into `row`, or its end.
+/// The position `col` characters into `row`, or its last one. Where a line goes on in the next row, the
+/// end of the row is already the start of the next.
 pub fn position(text: str, row: Row, col: u64) -> u64 {
     let at = row.start
     let left = col
@@ -118,7 +130,8 @@ pub fn position(text: str, row: Row, col: u64) -> u64 {
         at = after(text, at)
         left -= 1
     }
-    at
+    let goes_on = row.end < text.len() && text.byte(row.end) != '\n'
+    if goes_on && at == row.end && at > row.start { before(text, at) } else { at }
 }
 
 priv fn after(text: str, at: u64) -> u64 {
