@@ -21,6 +21,10 @@ open out/native/Bloodletter.app
 
 To keep the app, move it to your Applications folder. It needs nothing else from this folder.
 
+## Or download it
+
+The [latest release](https://github.com/kaishin/bloodletter/releases/latest) has a finished build, signed by Four Rays AB and notarized by Apple. It needs a Mac with Apple silicon and macOS 15 or later. Open the disk image and drag Bloodletter to Applications.
+
 ## What you get
 
 - **A course.** 63 short lessons in twelve subjects, from functions and loops to packages, concurrency, files and JSON, with 84 exercises. Each lesson explains one thing with a short example, names the compiler errors you may see and links to the manual.
