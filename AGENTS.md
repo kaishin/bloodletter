@@ -34,7 +34,7 @@ tools/package-gui.sh            # out/native/Bloodletter.app, for macOS
 
 The website's compiler is the npm package [`blood-web`](https://github.com/vibesdotdev/blood-web). Change the compiler there, not here. Its Blood version has to be the one this repo is pinned to, and `npm test` checks that.
 
-`npm run test:browsers` in `web` makes a first visit to the built website in Chromium, Firefox and WebKit. `BROWSERS=chromium` tries only that one.
+`npm run test:browsers` in `web` makes a first visit to the built website in Chromium, Firefox and WebKit. `BROWSERS=chromium` tries only that one. The `check` workflow runs it in Playwright's container image, which has all three.
 
 `npm run test:live` in `web` tries the tutor with a real model: set `TUTOR_ADDRESS`, `TUTOR_MODEL` and, if needed, `TUTOR_KEY`. The `tutor` workflow does the same on GitHub.
 
@@ -70,16 +70,23 @@ Blood is new, so don't write it from memory.
 Write for someone who is new to programming, in a way that doesn't slow down someone who isn't.
 
 - Name a lesson after the standard term, such as "Closures" or "Integer overflow", so that people can look it up.
-- Say what the thing is first, then its rules, then its limits. Explain each term where it first appears.
+- Say early what the thing is. A lesson can also begin with its example, or with the problem that the thing solves. Explain each term where it first appears.
 - Say literally what the code does. No metaphors, slogans, riddles, rhetorical questions or clever closing lines. Code doesn't promise, forget or keep secrets.
 - Use the same word for the same thing: a function returns a value, a call fails, the compiler rejects code.
-- Give each lesson one short example. It must not contain the answer to its exercises. `verify` runs it, but not the text, so check what the text claims with `blood show`.
+- Keep the text of a lesson under 160 words. Commands, settings and rare cases go on a page in the manual, such as `web/manual/programs.md`.
+- Give each lesson one short example. It must not contain the answer to its exercises. `verify` runs it, but not the text. Check each claim in the text with `blood show`, or with a small program that would fail if the claim were false.
+- The example and the exercises use only what this lesson or an earlier one explains, such as `else if` or `+=`.
+- A rule in the text must also hold for the lesson's example and exercises. If it has an exception that they show, state the exception.
 - `web/manual/library.txt` holds the manual's pages about the standard library. The same rules apply. `tools/manual.mjs` adds the signatures and runs the examples.
-- An exercise says what the function should do, with a sample result if it helps, then what is wrong now, then what to use.
+- `web/manual/editors.md` lists extensions for editors. Before you add one, look at what its published package contains, downloads and runs. Say what it needs, and prefer one that uses the learner's own Blood.
+- An exercise says what the function should do, what is wrong now and what to use, with a sample result if it helps. Vary the order and the wording. Exercises that all follow one script are tiring to read.
+- Show what the learner will see: the output, or the compiler's message for a likely mistake. Copy it from a real run.
+- To find out if a new wording is better, show both versions to readers in random order, without saying which is new. Ask which one a beginner and an experienced developer understand better.
 
 ## Changes
 
 - Work on a branch and open a pull request. The `check` workflow must pass.
+- Every job in a workflow has a `timeout-minutes` of 10 at most. About three times what it normally takes is enough: some of GitHub's computers are twice as slow as others. If a job gets too slow, split it into jobs that run at the same time.
 - Say in the pull request what you tested and what you didn't.
 - Never commit keys, tokens or a learner's progress file.
 - Committed files hold no personal names, quotes from conversations or dated decision notes. State the rule itself.
