@@ -5,7 +5,7 @@ Package {
     entry: "bloodletter.gui.main"
     caps: [.Clock, .Env, .Fs, .Process, .Scheduler, .Stdio]
     deps: [
-        Dep { name: "bloodletter.app", caps: [.Clock, .Env, .Fs, .Process, .Stdio] }
+        Dep { name: "bloodletter.app", caps: [.Clock, .Env, .Fs, .Process, .Scheduler, .Stdio] }
         Dep { name: "bloodletter.core" }
         Dep { name: "bloodletter.lessons" }
         Dep { name: "bloodletter.study" }

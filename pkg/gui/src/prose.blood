@@ -65,7 +65,7 @@ pub fn plain(segs: Vec<Seg>) -> str {
     out
 }
 
-/// Reads Markdown. Links stay as text, because nothing here opens a web page.
+/// Reads Markdown. Nothing here opens a web page, so the address of one follows the words that link to it.
 pub fn parse(source: str) -> Vec<Block> {
     let out: Vec<Block> = []
     let depth: u64 = 0
@@ -132,14 +132,15 @@ pub fn parse(source: str) -> Vec<Block> {
 priv fn read_inline(mut inlines: md.Inlines, text: [u8], cell: bool, mut out: Vec<Seg>) {
     let strong: u64 = 0
     let em: u64 = 0
+    let address = ""
     let take = Vec.new<Seg>()
-    if cell { inlines.parse_cell(text) { ev => note_inline(ev, mut strong, mut em, mut take) } } else {
-        inlines.parse(text) { ev => note_inline(ev, mut strong, mut em, mut take) }
+    if cell { inlines.parse_cell(text) { ev => note_inline(ev, mut strong, mut em, mut address, mut take) } } else {
+        inlines.parse(text) { ev => note_inline(ev, mut strong, mut em, mut address, mut take) }
     }
     out.append_move(move take)
 }
 
-priv fn note_inline(ev: md.Inline, mut strong: u64, mut em: u64, mut out: Vec<Seg>) {
+priv fn note_inline(ev: md.Inline, mut strong: u64, mut em: u64, mut address: str, mut out: Vec<Seg>) {
     let tone = if strong > 0 { Tone.Strong } else if em > 0 { Tone.Em } else { Tone.Plain }
     match ev {
         .Text { text } | .Html { text } | .Autolink { text, .. } => add(mut out, std.text.from_utf8_lossy(text), tone)
@@ -147,6 +148,14 @@ priv fn note_inline(ev: md.Inline, mut strong: u64, mut em: u64, mut out: Vec<Se
         .Open { tag } => match tag { .Strong => strong += 1, .Em => em += 1, .Del => {} }
         .Close { tag } => match tag { .Strong => strong -= 1, .Em => em -= 1, .Del => {} }
         .Break { .. } => add(mut out, " ", tone)
+        .Link { dest, .. } => {
+            let to = std.text.from_utf8_lossy(dest)
+            address = if to.starts_with("https://") { to[8..].clone() } else { "" }
+        }
+        .EndLink => {
+            if !address.is_empty() { add(mut out, " ($address)", .Soft) }
+            address = ""
+        }
         _ => {}
     }
 }

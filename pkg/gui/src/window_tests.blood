@@ -166,6 +166,10 @@ test "the sidebar shows the open place, and leads to the others" {
     assert d.scene.rect_of(list_area()).is_some()
     d.s.update(.Go { to: .Manual { page: "std-text", part: "" } })
     d.show()
+    // The list has scrolled down to the page, so its first row is out of sight there.
+    let row = d.where_is(list_row("p-std-text"))
+    assert row.y >= list.y && row.y + row.h <= list.y + list.h
+    let d = desk(.Learn { concept: "functions" })
     d.click_on(list_row("home"))
     assert d.s.place is .Home
 }

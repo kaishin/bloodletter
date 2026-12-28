@@ -138,7 +138,7 @@ priv fn draw_home(mut v: ui.View<Msg>, look: Look, s: State, w: f32) {
                 ("Read", "There are $lessons short lessons. Each explains one thing and has an example.")
                 ("Solve", "There are $exercises exercises. The compiler checks your code and runs tests on it.")
                 ("Review", "A lesson you have solved comes back the next day, and then after longer and longer breaks.")
-                ("Look up", "The manual has the standard library and Blood's own guides.")
+                ("Look up", "The manual has the standard library, help with your own programs and Blood's own guides.")
             ]
             for i in 0..4u64 {
                 v.col_ix(i, ui.Box { w: .Fixed(one), gap: 6.0 }) { mut v =>

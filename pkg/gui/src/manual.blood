@@ -1,13 +1,16 @@
 namespace bloodletter.gui
 
 // `tools/manual.mjs` makes the file that this reads: our pages about the standard library with the
-// signatures of the pinned Blood version, and Blood's own guides.
+// signatures of the pinned Blood version, and Blood's own guides. The pages about the learner's own programs
+// come from `web/manual` as they are. `web/src/lib/pages.js` and `own-page.js` do the same on the website.
 
 @derive(std.Json)
 pub struct Manual {
     pub version: str
     pub topics: Vec<Topic>
     pub library: Vec<LibraryPage>
+    /// Not in the file. See `own_page`.
+    pub own: Vec<OwnPage> = []
 }
 
 @derive(std.Json)
@@ -37,6 +40,59 @@ pub struct Entry {
     pub usage: str
     pub fails: Vec<str>
     pub needs: Vec<str>
+}
+
+/// A page of ours about programs outside the course.
+@derive(std.Json)
+pub struct OwnPage {
+    pub id: str
+    pub name: str
+    pub about: str
+    /// Ids of the lessons whose readers can read on there.
+    pub lessons: Vec<str>
+    /// Markdown. Each heading starts a part, which the search finds.
+    pub text: str
+}
+
+pub const OWN_PAGES: [str; 2] = ["programs", "editors"]
+
+/// The page that the file `id.md` holds.
+pub fn own_page(id: str, move text: str) -> OwnPage {
+    if id == "editors" {
+        return OwnPage { id: id.clone(), name: "Editors", about: "Extensions for the editor you use, and packages for your own website.", lessons: [], text: move text }
+    }
+    OwnPage {
+        id: id.clone(), name: "Making a program", about: "Commands and settings for programs of your own."
+        lessons: ["main", "arguments", "namespaces", "packages", "visibility", "capabilities"], text: move text
+    }
+}
+
+/// The parts of a page of ours: first what introduces it, without a name, and then one for each heading.
+priv fn own_parts(text: str) -> Vec<Part> {
+    let out: Vec<Part> = []
+    for piece in "\n$text".split("\n## ") {
+        if out.is_empty() {
+            out.push(Part { id: "", name: "", words: piece.trim().clone() })
+            continue
+        }
+        let end = piece.find("\n") ?? piece.len()
+        let name = piece[..end].trim()
+        out.push(Part { id: slug(name), name: name.clone(), words: piece[end..].trim().clone() })
+    }
+    out
+}
+
+priv fn slug(name: str) -> str {
+    let out = ""
+    let gap = false
+    for c in std.text.lower(name).chars() {
+        if (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') {
+            if gap { out.push("-") }
+            gap = false
+            out.push_scalar(c)
+        } else { gap = true }
+    }
+    out
 }
 
 /// The pages of the manual under one name.
@@ -76,8 +132,14 @@ pub fn groups_of(m: Manual) -> Vec<Group> {
             guides.push(Page { id: t.id.clone(), name: named.0.clone(), about: named.1.clone(), code: false, parts: [], text: t.text.clone() })
         }
     }
+    let own: Vec<Page> = []
+    for p in m.own {
+        let parts: Vec<Part> = [part.clone() for part in own_parts(p.text) if !part.name.is_empty()]
+        own.push(Page { id: p.id.clone(), name: p.name.clone(), about: p.about.clone(), code: false, parts: move parts, text: p.text.clone() })
+    }
     [
         Group { id: "library", name: "Standard library", about: "The functions you need most, each with an example.", pages: move library }
+        Group { id: "own", name: "Your own programs", about: "How to write Blood outside this course.", pages: move own }
         Group { id: "guides", name: "Blood's own guides", about: "Written by the makers of Blood for experienced developers and AI agents. They are short on explanation.", pages: move guides }
     ]
 }
@@ -123,6 +185,7 @@ priv fn says(text: str, wanted: str) -> bool { std.text.lower(text).contains(wan
 
 /// Where a lesson's reader can read on: the page and its name.
 pub fn further(concept: str, topic: str, m: Manual) -> Option<(str, str)> {
+    for p in m.own { if p.lessons.contains(concept) { return .Some((p.id.clone(), p.name.clone())) } }
     for p in m.library { if p.lessons.contains(concept) { return .Some((p.id.clone(), "Standard library: ${p.name}")) } }
     let (name, _) = guide_name(topic)?
     .Some((topic.clone(), "Blood's guide: $name"))
@@ -135,14 +198,7 @@ pub fn page_blocks(id: str, course: bloodletter.study.Course, m: Manual) -> Vec<
         if p.id != id { continue }
         out.push(Block.heading(1, p.name))
         out.append_move(parse(p.about))
-        let links: Vec<Seg> = [Seg { text: if p.lessons.len() > 1 { "Lessons: " } else { "Lesson: " }, tone: .Soft }]
-        for lesson in p.lessons {
-            for s in course.subjects { for c in s.concepts { if c.id == lesson {
-                if links.len() > 1 { links.push(Seg { text: ", ", tone: .Soft }) }
-                links.push(Seg { text: c.name.clone(), tone: .Link, to: .Some(.Learn { concept: c.id.clone() }) })
-            } } }
-        }
-        out.push(Block.para(move links))
+        out.push(lesson_links(p.lessons, course))
         if !p.given.is_empty() {
             out.push(Block.para([Seg { text: "The examples on this page start with:" }]))
             out.push(Block.code(p.given))
@@ -167,6 +223,20 @@ pub fn page_blocks(id: str, course: bloodletter.study.Course, m: Manual) -> Vec<
         }
         return out
     }
+    for p in m.own {
+        if p.id != id { continue }
+        out.push(Block.heading(1, p.name))
+        for part in own_parts(p.text) {
+            if part.name.is_empty() {
+                out.append_move(parse(part.words))
+                if p.lessons.len() > 0 { out.push(lesson_links(p.lessons, course)) }
+                continue
+            }
+            out.push(Block { id: part.id.clone(), ..Block.heading(2, part.name) })
+            out.append_move(parse(part.words))
+        }
+        return out
+    }
     for t in m.topics {
         if t.id != id || guide_name(id).is_none() { continue }
         out.push(Block { quoted: true, ..Block.para([Seg { text: "This is Blood's own guide, unchanged. It is written for experienced developers and AI agents." }]) })
@@ -174,4 +244,15 @@ pub fn page_blocks(id: str, course: bloodletter.study.Course, m: Manual) -> Vec<
         return out
     }
     out
+}
+
+priv fn lesson_links(lessons: Vec<str>, course: bloodletter.study.Course) -> Block {
+    let links: Vec<Seg> = [Seg { text: if lessons.len() > 1 { "Lessons: " } else { "Lesson: " }, tone: .Soft }]
+    for lesson in lessons {
+        for s in course.subjects { for c in s.concepts { if c.id == lesson {
+            if links.len() > 1 { links.push(Seg { text: ", ", tone: .Soft }) }
+            links.push(Seg { text: c.name.clone(), tone: .Link, to: .Some(.Learn { concept: c.id.clone() }) })
+        } } }
+    }
+    Block.para(move links)
 }

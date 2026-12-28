@@ -20,6 +20,7 @@ blood build pkg/gui --release -o "$app/Contents/MacOS/bloodletter"
 tools/compiler-beside.sh "$lib"
 cp web/src/fonts/*.woff2 "$lib/assets/"
 node tools/manual.mjs > "$lib/assets/manual.json"
+cp web/manual/programs.md web/manual/editors.md "$lib/assets/"
 # The program looks for `lib` beside the folder that it is in.
 ln -s Resources/lib "$app/Contents/lib"
 cat LICENSE "$toolchain/LICENSE" "$toolchain/THIRD-PARTY-NOTICES.md" "$toolchain/UNICODE-LICENSE.txt" web/src/fonts/*.txt > "$app/Contents/Resources/licenses.txt"

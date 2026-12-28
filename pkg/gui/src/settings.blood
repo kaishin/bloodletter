@@ -90,7 +90,7 @@ Solving an exercise alone counts for more than solving it with help, and lessons
 
 The app includes the compiler and never connects to a network. There is no account and no tracking. This window is written in Blood too, with Blood's own `ui` package.
 
-Bloodletter is open source under the MIT license: `github.com/aewing/bloodletter`. It isn't made by the makers of Blood."#
+This is an unofficial version of Bloodletter: `github.com/kaishin/bloodletter`. The course, the manual and the original app are from `github.com/aewing/bloodletter`. Both are open source under the MIT license, and neither is made by the makers of Blood."#
     v.scroll("about", ui.Box { h: .Fill }) { mut v =>
         v.col("page", ui.Box { gap: 6.0, pad: ui.Insets { left: 40.0, top: 28.0, right: 40.0, bottom: 34.0, specified: true } }) { mut v =>
             v.row("mark", ui.Box { gap: 12.0, align: .Center }) { mut v =>

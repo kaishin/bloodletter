@@ -42,6 +42,13 @@ pub fn main() -> u8 {
 priv fn open() -> u8 needs { bloodletter.app.Compiler, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.tasks.Tasks, ui.WindowHost } fails { bloodletter.app.Trouble } {
     let assets = if std.sys.Env.var_non_empty("BLOODLETTER_ASSETS") is .Some(dir) { dir.clone() } else { bloodletter.app.installed("lib/bloodletter/assets") }
     let manual = read_manual("$assets/manual.json")?
+    for id in OWN_PAGES {
+        let text = try { std.sys.Fs.read_text("$assets/$id.md")? } catch {
+            std.sys.IoError { kind, path } => fail bloodletter.app.trouble_from_io(kind, path)
+            _ => fail bloodletter.app.Trouble { message: "The manual page `$id` is damaged. Install Bloodletter again." }
+        }
+        manual.own.push(own_page(id, move text))
+    }
     let home = bloodletter.app.home_dir()?
 
     // A file that can't be read is left as it is, and the window says so.

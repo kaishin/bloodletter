@@ -1,37 +1,46 @@
-# Bloodletter
+# Bloodletter for Mac
 
-Learn to write [Blood](https://github.com/anomalyco/blood) with an AI tutor that the compiler keeps honest.
+![A lesson about copying values, with its text on the left and an exercise in the code editor on the right](docs/app.png)
 
-Bloodletter is a website and a desktop app. Both have the same lessons, exercises, manual and tutor. There is also a native Mac app, written in Blood with its own `ui` package. It has everything except the tutor and never uses the network.
-
-**[Open the website](https://bloodletter.vibes.dev/)** or **[download the app for Linux](https://github.com/aewing/bloodletter/releases/latest)**
-
-The app is a `.deb` package for Ubuntu 22.04 and later. Other systems based on Debian may work, but we don't test them. Open it with a double-click to install it. There is no app for macOS or Windows yet.
+Learn to write [Blood](https://github.com/anomalyco/blood) in a native Mac app that is itself written in Blood. Its window is drawn by Blood's own `ui` package, without a web view. It brings the real compiler, needs no account and never uses the network.
 
 > [!NOTE]
-> This is an early version, and so is Blood: its makers call it early pre-alpha and advise against using it in production.
+> This is an unofficial fork of [Bloodletter](https://github.com/aewing/bloodletter). The course, the manual, and the original website and Linux app come from there. The native Mac app is made here. Neither project is made by the makers of Blood.
+
+## Build it
+
+You need a Mac with Apple silicon and macOS 15 or later, Apple's command line tools (`xcode-select --install`) and [Node](https://nodejs.org), which only the build uses.
+
+```bash
+git clone https://github.com/kaishin/bloodletter.git
+cd bloodletter
+tools/setup.sh          # installs the Blood version that this needs in ~/.blood
+tools/package-gui.sh    # makes out/native/Bloodletter.app
+open out/native/Bloodletter.app
+```
+
+To keep the app, move it to your Applications folder. It needs nothing else from this folder.
+
+### Or download it
+
+There is also [a finished build](https://github.com/kaishin/bloodletter/releases/latest). Apple hasn't checked it, so macOS blocks it the first time. To allow it, try to open the app once, then go to System Settings, Privacy & Security, and choose Open Anyway. If you'd rather not, build it yourself.
 
 ## What you get
 
 - **A course.** 63 short lessons in twelve subjects, from functions and loops to packages, concurrency, files and JSON, with 84 exercises. Each lesson explains one thing with a short example, names the compiler errors you may see and links to the manual.
-- **The real compiler.** Blood itself checks your code and runs the tests. On the website it runs inside the page, and the app brings its own copy, so there is nothing to install.
-- **A tutor.** It sees your lesson, your code and what the compiler said, and it nudges before it tells. It can try code with the compiler before it shows you any.
+- **The real compiler.** Blood itself checks your code and runs the tests. The app brings its own copy, so there is nothing to install.
+- **A manual.** It covers the standard library with examples, your own programs, and Blood's own guides. One search finds lessons and pages.
 - **A memory.** Solving something alone counts for more than solving it with help, and lessons come back for review just before you'd forget them.
 
-Everything works without a connection, except the tutor.
+Blood is early: its makers call it pre-alpha and advise against using it in production. So is this app.
 
-## The tutor
+## What the original has
 
-Bring the AI you already have:
-
-- **In the app:** Claude Code, Codex, or any agent that speaks the [Agent Client Protocol](https://agentclientprotocol.com), such as OpenCode, Gemini or GitHub Copilot. The app finds what is installed and uses the account you're signed in with.
-- **In the app and on the website:** a key for Claude or OpenAI, or the address of any service that works like one of them, including models on your own computer.
-
-If you'd rather stay in your AI app, the program is also an MCP server: `bloodletter mcp`.
+The [original website and Linux app](https://github.com/aewing/bloodletter) also have an optional AI tutor, which the native app leaves out. Their code is in this repository too, so that the lessons can stay the same. For the website or Linux, use the original.
 
 ## Your data
 
-Your progress stays on your computer: in the browser on the website, and in `~/.local/share/bloodletter` with the app. Your code is checked there too. Only the tutor you choose gets to see your lesson, your code and your progress. A key you enter is sent only to its own service.
+Your progress stays on your Mac, in a folder that Settings shows. Your code is checked there too. There is no account and no tracking.
 
 Exercises can't use files, the network or C code, and they are stopped if they run too long. That limits accidents, but it isn't a security sandbox.
 
@@ -39,8 +48,8 @@ Exercises can't use files, the network or C code, and they are stopped if they r
 
 [DESIGN.md](DESIGN.md) explains how it fits together. [AGENTS.md](AGENTS.md) has the setup and conventions.
 
-The code editor is Monaco with [`monaco-blood`](https://github.com/aewing/monaco-blood), our npm package that adds Blood to it. Other projects can use it as well. The manual says how to [make a program](https://bloodletter.vibes.dev/#/manual/programs), and its page about [editors](https://bloodletter.vibes.dev/#/manual/editors) lists extensions for VS Code, JetBrains IDEs, Zed, Neovim and others.
+The native app is in `pkg/gui`.
 
 ## License
 
-[MIT](LICENSE). Blood is also under the MIT license, and the website and the app include its compiler. [licenses.txt](https://bloodletter.vibes.dev/licenses.txt) has the licenses of everything else that they include.
+[MIT](LICENSE), like the original. Blood is also under the MIT license, and the app includes its compiler. The fonts are under the SIL Open Font License. The file `Contents/Resources/licenses.txt` in the app has the licenses of everything that it includes.

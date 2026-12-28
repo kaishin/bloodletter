@@ -10,6 +10,10 @@ test "inline code, bold and lists keep their looks" {
     assert blocks[4].kind == Kind.Code && blocks[4].text == "fn a() {}"
 }
 
+test "the address of a web page follows its link" {
+    assert plain(parse("See [this page](https://a.org/b), or [here](#x).")[0].segs) == "See this page (a.org/b), or here."
+}
+
 test "tables have a head and rows of the same length" {
     let blocks = parse("| A | B |\n|---|---|\n| `x\\|y` | two |\n| only |\n")
     assert blocks[0].kind == Kind.Table

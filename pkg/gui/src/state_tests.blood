@@ -64,3 +64,19 @@ test "the search finds lessons by name first" {
 test "every compiler error that a lesson names is explained" {
     for c in bloodletter.lessons.concepts() { for name in c.errors { assert error_meaning(name) != "" } }
 }
+
+test "a page of ours has a part for each heading, and its lessons lead to it" {
+    let m = empty_manual()
+    m.own.push(own_page("programs", "First.\n\n## Running a program\n\nUse `blood run`.\n\n```\nblood run a.blood\n```\n\n## C, and more\n\nLast."))
+    let groups = groups_of(m)
+    let page = groups[1].pages[0]
+    assert [p.id.clone() for p in page.parts] == ["running-a-program", "c-and-more"]
+    assert further("main", "language", m) is .Some(more) && more.0 == "programs"
+    let course = bloodletter.study.course(bloodletter.core.Progress.new(), [], 100)
+    let blocks = page_blocks("programs", course, m)
+    assert plain(blocks[0].segs) == "Making a program" && plain(blocks[1].segs) == "First."
+    assert blocks.any { b => b.id == "running-a-program" }
+    assert blocks.any { b => b.kind == Kind.Code && b.text == "blood run a.blood" }
+    // Every lesson that the page names exists.
+    for id in m.own[0].lessons { assert bloodletter.lessons.concepts().any { c => c.id == id } }
+}
