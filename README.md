@@ -21,10 +21,6 @@ open out/native/Bloodletter.app
 
 To keep the app, move it to your Applications folder. It needs nothing else from this folder.
 
-### Or download it
-
-There is also [a finished build](https://github.com/kaishin/bloodletter/releases/latest). Apple hasn't checked it, so macOS blocks it the first time. To allow it, try to open the app once, then go to System Settings, Privacy & Security, and choose Open Anyway. If you'd rather not, build it yourself.
-
 ## What you get
 
 - **A course.** 63 short lessons in twelve subjects, from functions and loops to packages, concurrency, files and JSON, with 84 exercises. Each lesson explains one thing with a short example, names the compiler errors you may see and links to the manual.

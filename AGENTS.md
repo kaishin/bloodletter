@@ -27,7 +27,8 @@ tools/package.sh                # the desktop app, in out/app and as a package
 The native app is `pkg/gui`, drawn by Blood's `ui` package. It needs no Node to run, and Node only for the manual when it is packaged:
 
 ```bash
-tools/package-gui.sh            # out/native/Bloodletter.app, for macOS
+tools/package-gui.sh            # out/native/Bloodletter.app and a disk image of it, for macOS
+tools/sign-mac.sh out/native/Bloodletter.dmg OUT.dmg PROFILE    # signed and notarized, for other Macs
 ```
 
 `BLOODLETTER_ASSETS` names a folder with its fonts, `manual.json`, `programs.md` and `editors.md`, for a build that isn't packaged. `BLOODLETTER_OPEN` names the place to start at: `home`, `settings`, `about`, `learn/LESSON` or `manual/PAGE/PART`. `--headless-render FILE.png` draws one picture without opening a window. `pkg/gui/src/words.blood` and the files `errors.js` and `guides.js` in `web/src/lib` say the same, so change both. `own_page` in `pkg/gui/src/manual.blood` and `pages.js` do too.

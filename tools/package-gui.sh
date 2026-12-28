@@ -2,6 +2,7 @@
 # Puts the app that is drawn by Blood's `ui` together for macOS: the program, its fonts and manual, and
 # Blood's compiler. The result needs nothing else and no network. Run `tools/setup.sh` first.
 #   out/native/Bloodletter.app    signed for this computer only
+#   out/native/Bloodletter.dmg    the same as a disk image, which `tools/sign-mac.sh` signs for other Macs
 set -eu
 
 cd "$(dirname "$0")/.."
@@ -46,4 +47,11 @@ chmod -R u+w,a+rX "$app"
 codesign --force --options runtime --sign - "$app"
 codesign --verify --deep --strict "$app"
 cmp "$toolchain/blood" "$lib/blood"
-du -sh "$app"
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cp -R "$app" "$work/"
+ln -s /Applications "$work/Applications"
+rm -f out/native/Bloodletter.dmg
+hdiutil create -quiet -volname Bloodletter -srcfolder "$work" -format UDZO out/native/Bloodletter.dmg
+du -sh "$app" out/native/Bloodletter.dmg
