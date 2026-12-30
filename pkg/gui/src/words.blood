@@ -55,6 +55,7 @@ pub fn guide_name(topic: str) -> Option<(str, str)> {
         "style" => .Some(("Style", "Common ways to write things, and ones to avoid."))
         "naming" => .Some(("Naming", "The words that Blood's own code uses, and when."))
         "traps" => .Some(("Common mistakes", "Compiler and runtime problems, and what Blood cannot do yet."))
+        "upgrading" => .Some(("Upgrading", "Moving a program to a newer version of Blood."))
         _ => .None
     }
 }

@@ -6,8 +6,10 @@ blood_version=$(sed -n 's/^ *toolchain: "\(.*\)"$/\1/p' "$(dirname "$0")/../work
 toolchain=$HOME/.blood/toolchains/v$blood_version
 [ -x "$toolchain/blood" ] || { echo "compiler-beside: Blood $blood_version isn't installed; run tools/setup.sh" >&2; exit 1; }
 
-mkdir -p "$1/std-store"
+mkdir -p "$1/std-store" "$1/share"
 cp "$toolchain/blood" "$1/"
+# The tutor reads Blood's guides, and Blood looks for them here.
+cp -R "$toolchain/share/guide" "$1/share/"
 cp "$toolchain/std-store/sysroot.k2" "$1/std-store/"
 # `proofs` would more than double the download. Blood makes them itself the first time, and the app
 # sees to that while the learner reads. `std-archive` is for building programs.

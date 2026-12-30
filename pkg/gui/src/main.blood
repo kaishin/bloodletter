@@ -150,15 +150,15 @@ priv fn show(mut s: State, home: str, assets: str, jobs: std.sync.Channel<Job>, 
     loop {
         let go = r.next(mut s, { s, mut sh =>
             // `ui` opens a window that has a sidebar at its smallest size.
-            let full = ui.app.Size.new(1380.0, 880.0)
+            let full = ui.Size.new(1380.0, 880.0)
             let theme = if s.light { ui.tokens.Theme.Light } else { ui.tokens.Theme.Dark }
             sh.window_with(Win.Main, "Bloodletter", ui.app.WindowSpec {
-                kind: .Standard { initial_size: full, min: .Some(if opened { ui.app.Size.new(1060.0, 620.0) } else { full }), toolbar: .Unified { sidebar_w: SIDEBAR_W } }
+                kind: .Standard { initial_size: full, min: .Some(if opened { ui.Size.new(1060.0, 620.0) } else { full }), toolbar: .Unified { sidebar_w: SIDEBAR_W } }
                 theme
                 capacity: 4096
             })
             if s.settings_open {
-                let size = ui.app.Size.new(SETTINGS_W, SETTINGS_H)
+                let size = ui.Size.new(SETTINGS_W, SETTINGS_H)
                 sh.window_with(Win.Settings { number: s.settings }, "Settings", ui.app.WindowSpec { kind: .Standard { initial_size: size, min: .Some(size) }, theme, capacity: 1024 })
             }
             if s.checking.is_some() || !s.ready { sh.every("news", std.time.millis(80), .Tick) }

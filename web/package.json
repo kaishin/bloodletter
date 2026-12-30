@@ -13,15 +13,15 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "1.25.0",
-    "blood-web": "0.3.0",
-    "monaco-blood": "0.1.0",
+    "blood-web": "0.4.0",
+    "monaco-blood": "0.1.1",
     "monaco-editor": "0.58.0"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "7.4.0",
-    "playwright": "1.63.0",
+    "playwright": "1.66.1",
     "svelte": "5.63.0",
-    "vite": "8.4.5"
+    "vite": "8.4.6"
   },
   "overrides": {
     "dompurify": "^3.5.0"

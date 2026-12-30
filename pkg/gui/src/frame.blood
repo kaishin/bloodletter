@@ -116,7 +116,7 @@ priv fn draw_home(mut v: ui.View<Msg>, look: Look, s: State, w: f32) {
             v.col("text", ui.Box { w: .Fixed(left), gap: 20.0 }) { mut v =>
                 headline(mut v, look, "title", "Learn the Blood programming language", 42.0, left)
                 v.col("about", ui.Box {}) { mut v =>
-                    draw_blocks(mut v, look, parse("Blood is a new systems programming language. Its programs compile to native code or WebAssembly.\n\nBloodletter is a free course with short lessons and exercises. Blood's own compiler checks your code on this computer. You need no account and no connection."), left, 15.5)
+                    draw_blocks(mut v, look, parse("Blood is a new general-purpose programming language. Its programs compile to native code or WebAssembly.\n\nBloodletter is a free course with short lessons and exercises. Blood's own compiler checks your code on this computer. You need no account and no connection."), left, 15.5)
                 }
                 v.row("go", ui.Box { gap: 12.0 }) { mut v =>
                     let label = if is_fresh(s.course) { "Start the first lesson" } else if find(s.course, s.course.next) is .Some(at) { "Continue: ${s.course.subjects[at.0].concepts[at.1].name}" } else { "Go to the lessons" }

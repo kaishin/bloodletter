@@ -82,7 +82,7 @@ priv fn draw_keys(mut v: ui.View<Msg>, look: Look, s: State) {
 }
 
 priv fn draw_about(mut v: ui.View<Msg>, look: Look, s: State, w: f32) {
-    let text = r#"Blood is a systems programming language: programs in it compile to native code or WebAssembly. Like Rust, it checks at compile time who owns each value, so it needs no garbage collector. Unlike Rust, it has no lifetime parameters.
+    let text = r#"Blood is a general-purpose programming language: programs in it compile to native code or WebAssembly. Like Rust, it checks at compile time who owns each value, so it needs no garbage collector. Unlike Rust, it has no lifetime parameters.
 
 Its makers call it early pre-alpha, say that its ownership checks have known gaps, and advise against using it in production. Later versions will change things.
 
