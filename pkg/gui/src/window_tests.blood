@@ -151,7 +151,7 @@ test "a link to a part of a page scrolls to it" {
 
 test "the search field narrows the list" {
     let d = desk(.Manual { page: "", part: "" })
-    d.click_on(ui.key("root").child("sidebar").child("search").child("words"))
+    d.click_on(ui.key("root").child("side").child("sidebar").child("search").child("top").child("words"))
     d.type("text.x7")
     assert d.s.words == "text.x7"
 }
@@ -176,7 +176,7 @@ test "the sidebar shows the open place, and leads to the others" {
 
 test "the search finds lessons too" {
     let d = desk(.Home)
-    d.click_on(ui.key("root").child("sidebar").child("search").child("words"))
+    d.click_on(ui.key("root").child("side").child("sidebar").child("search").child("top").child("words"))
     d.type("borrow")
     d.click_on(list_row("l-borrow"))
     assert d.s.place is .Learn { .. } && d.s.concept == "borrow"
@@ -184,7 +184,7 @@ test "the search finds lessons too" {
 
 test "the settings open from the sidebar and with Cmd and a comma" {
     let d = desk(.Home)
-    d.click_on(ui.key("root").child("sidebar").child("bottom").child("settings"))
+    d.click_on(ui.key("root").child("side").child("sidebar").child("bottom").child("settings"))
     assert d.s.settings_open && d.s.pane == Pane.General
     let first = d.s.settings
     d.key(.Char { ch: ',' }, ui.Mods { cmd: true })
@@ -245,7 +245,7 @@ test "nothing lies under the window's buttons on macOS" {
     let d = desk(.Learn { concept: "functions" })
     d.s.mac = true
     d.show()
-    assert d.where_is(ui.key("root").child("sidebar").child("search")).y >= BUTTONS_H
+    assert d.where_is(ui.key("root").child("side").child("sidebar").child("search")).y >= BUTTONS_H
     assert d.where_is(bench()).y >= BUTTONS_H
 }
 
@@ -265,4 +265,66 @@ test "Ctrl moves by words and to the ends outside of macOS" {
     assert d.s.editor.text == "one two\n"
     d.key(.Home, ctrl)
     assert d.s.editor.caret == 0
+}
+
+test "a button hides the sidebar, and another brings it back" {
+    let d = desk(.Learn { concept: "borrow" })
+    let wide = d.where_is(content()).w
+    d.click_on(ui.key("root").child("side").child("sidebar").child("search").child("top").child("toggle").child("action"))
+    assert !d.s.sidebar
+    assert d.scene.rect_of(list_area()).is_none()
+    assert d.where_is(content()).w == wide + SIDEBAR_W + 1.0 - STRIP_W
+    let show = ui.key("root").child("strip").child("top").child("toggle").child("action")
+    d.click_on(show)
+    assert d.s.sidebar
+    // The open lesson is in view again.
+    let list = d.where_is(list_area())
+    let row = d.where_is(list_row("l-borrow"))
+    assert row.y >= list.y && row.y + row.h <= list.y + list.h
+}
+
+test "on macOS a hidden sidebar leaves nothing behind" {
+    let d = desk(.Learn { concept: "functions" })
+    d.s.mac = true
+    d.show()
+    // The title bar has the button, so the window draws none.
+    assert d.scene.rect_of(ui.key("root").child("side").child("sidebar").child("search").child("top").child("toggle")).is_none()
+    d.key(.Char { ch: 'b' }, ui.Mods { cmd: true })
+    assert d.scene.rect_of(ui.key("root").child("strip")).is_none()
+    let all = d.where_is(content())
+    assert all.x == 0.0 && all.w == 1380.0
+    d.key(.Char { ch: 'b' }, ui.Mods { cmd: true })
+    assert d.scene.rect_of(list_area()).is_some()
+}
+
+test "Cmd B hides the sidebar, also from the editor" {
+    let d = desk(.Learn { concept: "functions" })
+    d.key(.Char { ch: 'b' }, ui.Mods { cmd: true })
+    assert !d.s.sidebar
+    d.click_on(editor_scroll(d.s).child("editor"))
+    assert d.s.focused
+    let before = d.s.editor.text.clone()
+    d.key(.Char { ch: 'b' }, ui.Mods { cmd: true })
+    assert d.s.sidebar && d.s.editor.text == before
+}
+
+test "the sidebar slides, and the content fills the rest all the while" {
+    let d = desk(.Learn { concept: "functions" })
+    d.s.mac = true
+    d.show()
+    d.s.update(.Sidebar { shown: false })
+    d.scene.invalidate()
+    d.draw()
+    let last = SIDEBAR_W + 1.0
+    let between: u64 = 0
+    for _ in 0..60u64 {
+        d.now += 16_000_000
+        d.scene.input_with(mut d.s, .Tick { now_ns: d.now }, paint, react)
+        d.draw()
+        let all = d.where_is(content())
+        assert all.x <= last && std.f32.abs(all.x + all.w - 1380.0) < 1.0
+        if all.x > 0.0 && all.x < SIDEBAR_W { between += 1 }
+        last = all.x
+    }
+    assert between > 5 && last == 0.0
 }

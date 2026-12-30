@@ -14,6 +14,8 @@ pub enum Msg {
     /// Shows another part of the settings, which are open.
     Turn { pane: Pane }
     CloseSettings
+    /// Shows the sidebar, or hides it.
+    Sidebar { shown: bool }
     /// Folds or unfolds a subject in the list of lessons.
     Fold { subject: str }
     Pick { exercise: str }
@@ -84,7 +86,9 @@ pub struct State {
     /// Whether this is macOS, where the window's buttons lie on what the window draws and editors have
     /// keys of their own.
     pub mac: bool = false
-    /// Drafts of answers by exercise, and the theme.
+    /// Whether the sidebar is there. Without it, a narrow strip holds the button that brings it back.
+    pub sidebar: bool = true
+    /// Drafts of answers by exercise, the theme and whether the sidebar is hidden.
     pub notes: std.Map<str, str>
 
     /// The lesson that is open, also while another place shows.
@@ -131,9 +135,10 @@ pub struct State {
 pub fn State.new(move course: bloodletter.study.Course, move manual: Manual, move notes: std.Map<str, str>) -> State {
     let fresh = is_fresh(course)
     let theme = Theme.named(notes.lookup("theme") ?? "")
+    let sidebar = notes.lookup("sidebar") != .Some("hidden")
     let groups = groups_of(manual)
     let s = State {
-        course: move course, manual: move manual, groups: move groups, notes: move notes, theme, light: theme is .Light
+        course: move course, manual: move manual, groups: move groups, notes: move notes, theme, sidebar, light: theme is .Light
         place: .Home, editor: Editor.new(""), tests: Editor.new("", true)
     }
     s.go(if fresh { .Home } else { .Learn { concept: "" } })
@@ -189,6 +194,12 @@ pub fn State.update(mut s: State, move msg: Msg) {
         }
         .Turn { pane } => s.pane = pane
         .CloseSettings => s.settings_open = false
+        .Sidebar { shown } => {
+            s.sidebar = shown
+            // The place may have changed while the list wasn't there.
+            if shown { s.reveal = true }
+            s.asks.push(.Keep { name: "sidebar", text: if shown { "" } else { "hidden" } })
+        }
         .Fold { subject } => if s.open.contains(subject) { s.open = [o.clone() for o in s.open if o != subject] } else { s.open.push(subject.clone()) }
         .Pick { exercise } => s.pick(exercise)
         .Show { tab } => {

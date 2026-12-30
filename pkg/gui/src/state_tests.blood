@@ -80,3 +80,16 @@ test "a page of ours has a part for each heading, and its lessons lead to it" {
     // Every lesson that the page names exists.
     for id in m.own[0].lessons { assert bloodletter.lessons.concepts().any { c => c.id == id } }
 }
+
+test "a hidden sidebar stays hidden the next time" {
+    let s = started(bloodletter.core.Progress.new())
+    assert s.sidebar
+    s.update(.Sidebar { shown: false })
+    assert s.asks.any { a => a is .Keep { name, text } && name == "sidebar" && text == "hidden" }
+    let notes = std.Map.new<str, str>()
+    notes.insert("sidebar", "hidden")
+    let s = State.new(bloodletter.study.course(bloodletter.core.Progress.new(), [], 100), empty_manual(), move notes)
+    assert !s.sidebar
+    s.update(.Sidebar { shown: true })
+    assert s.asks.any { a => a is .Keep { name, text } && name == "sidebar" && text.is_empty() }
+}

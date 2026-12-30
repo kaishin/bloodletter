@@ -1,11 +1,16 @@
 namespace bloodletter.gui
 
-// The sidebar, which is always there: the search, the lessons, the manual and the settings.
+// The sidebar: the search, the lessons, the manual and the settings. The learner can hide it.
 
 pub const SIDEBAR_W: f32 = 290.0
 
+/// The strip that is left of a hidden sidebar, for the button that brings it back. On macOS there is none,
+/// because the button is in the title bar.
+pub const STRIP_W: f32 = 46.0
+
 /// The title bar on macOS, which lies on what the window draws. It takes every click there to move the
-/// window, so nothing to click may be in it. Other systems have a title bar of their own.
+/// window, so nothing that is drawn there can be clicked. Its one button is
+/// the system's own: see `native/titlebar_mac.m`. Other systems have a title bar of their own.
 pub const BUTTONS_H: f32 = 52.0
 
 pub fn draw_sidebar(mut v: ui.View<Msg>, look: Look, s: State) {
@@ -15,7 +20,10 @@ pub fn draw_sidebar(mut v: ui.View<Msg>, look: Look, s: State) {
         v.spacer("buttons", .Fill, .Fixed(if s.mac { BUTTONS_H } else { 14.0 }))
         v.col("search", ui.Box { pad: ui.Insets { left: 12.0, top: 0.0, right: 12.0, bottom: 10.0, specified: true } }) { mut v =>
             let field = v.style(ui.Style { bg: .Some(look.bg.with_alpha(0.35)), radius: 7.0, pad: ui.Insets.xy(10.0, 5.0), caret_ink: .Some(look.blood), ..styled(13.0, FACE_TEXT, look.ink) })
-            v.field("words", "Search", s.words, ui.FieldSpec { h: .Fixed(30.0), style: field }) { move t => .Search { words: move t } }
+            v.row("top", ui.Box { gap: 6.0, align: .Center }) { mut v =>
+                v.field("words", "Search", s.words, ui.FieldSpec { w: .Fill, h: .Fixed(30.0), style: field }) { move t => .Search { words: move t } }
+                if !s.mac { sidebar_button(mut v, look, true) }
+            }
         }
         v.scroll("list", ui.Box { h: .Fill }) { mut v =>
             v.col("all", ui.Box { pad: ui.Insets { left: 10.0, top: 0.0, right: 10.0, bottom: 20.0, specified: true } }) { mut v =>
@@ -29,6 +37,26 @@ pub fn draw_sidebar(mut v: ui.View<Msg>, look: Look, s: State) {
                 sliders(mut v, look)
                 words(mut v, "name", "Settings", 13.0, FACE_TEXT, look.ink)
             }
+        }
+    }
+}
+
+/// What is there instead of the sidebar while it is hidden.
+pub fn draw_strip(mut v: ui.View<Msg>, look: Look) {
+    v.col("strip", ui.Box { w: .Fixed(STRIP_W), h: .Fill, style: v.style(ui.Style { bg: .Some(look.bg) }) }) { mut v =>
+        v.col("top", ui.Box { pad: ui.Insets.xy(8.0, 14.0) }) { mut v => sidebar_button(mut v, look, false) }
+    }
+}
+
+/// The button that hides the sidebar, or shows it, where the title bar has none. `ui` has a character for
+/// the symbol.
+priv fn sidebar_button(mut v: ui.View<Msg>, look: Look, shown: bool) {
+    v.stack("toggle", ui.Box { w: .Fixed(30.0), h: .Fixed(30.0) }) { mut v =>
+        let style = v.style(ui.Style { font: ui.Font.sized(0.0, 0), radius: 6.0, bg: .Some(ui.Color.clear()), hover_bg: .Some(look.ink.with_alpha(0.06)), pressed_bg: .Some(look.ink.with_alpha(0.12)) })
+        v.button_box("action", if shown { "Hide the sidebar" } else { "Show the sidebar" }, .Fill, .Fill, style, .Sidebar { shown: !shown })
+        v.col("picture", ui.Box { h: .Fill, style: v.style(ui.Style { pad: ui.Insets.all(6.0) }) }) { mut v =>
+            v.decorative()
+            v.system_symbol("icon", "sidebar.left", 18.0, 15.0, 0, .Color { color: look.soft })
         }
     }
 }
@@ -147,6 +175,6 @@ priv fn sliders(mut v: ui.View<Msg>, look: Look) {
 }
 
 /// The names of the sidebar's list and of a row in it: `home`, `l-LESSON` or `p-PAGE`.
-pub fn list_area() -> ui.Id { ui.key("root").child("sidebar").child("list") }
+pub fn list_area() -> ui.Id { ui.key("root").child("side").child("sidebar").child("list") }
 
 pub fn list_row(id: str) -> ui.Id { list_area().child("all").child(id) }

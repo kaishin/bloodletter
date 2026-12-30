@@ -69,6 +69,7 @@ priv fn draw_keys(mut v: ui.View<Msg>, look: Look, s: State) {
         (if s.mac { "Shift Cmd Z" } else { "Ctrl Y" }, "Redo")
         ("$cmd 1", "The open lesson")
         ("$cmd 2", "The manual")
+        ("$cmd B", "Hide the sidebar, or show it")
         ("$cmd ,", "Settings")
     ]
     v.col("keys", ui.Box { gap: 9.0, pad: ui.Insets.xy(40.0, 30.0) }) { mut v =>
